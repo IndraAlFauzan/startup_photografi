@@ -16,7 +16,7 @@ import { useQuery } from "@/lib/query";
 import { TZ_LABEL } from "@/domain/types";
 import type { Location, LocationType } from "@/domain/types";
 
-const TYPES: LocationType[] = ["Kampus", "Gedung wisuda", "Venue pernikahan", "Taman", "Pantai", "Outdoor", "Studio mitra", "Gedung kantor"];
+const TYPES: LocationType[] = ["Kampus", "Gedung wisuda", "Venue pernikahan", "Taman", "Pantai", "Outdoor", "Studio mitra", "Gedung kantor", "Lokasi pelanggan"];
 
 export default function Lokasi() {
   const { db, ix } = useDB();

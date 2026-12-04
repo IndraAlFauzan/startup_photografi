@@ -1,13 +1,18 @@
 "use client";
 import * as React from "react";
 import { toast } from "sonner";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, EyeOff, Star } from "lucide-react";
+import { Tabs, TabList, TabPanel } from "@/components/ui/tabs";
+import { EmptyState } from "@/components/ui/misc";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { useQuery } from "@/lib/query";
+import { dateTime } from "@/lib/format";
 import { Page, PageHeader } from "@/components/app/page";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Switch } from "@/components/ui/checkbox";
 import { useDB } from "@/data/store";
-import { saveSettings } from "@/data/actions";
+import { moderateReview, saveSettings } from "@/data/actions";
 import { rupiah } from "@/lib/format";
 
 export default function Website() {
@@ -17,9 +22,17 @@ export default function Website() {
   const dirty = JSON.stringify(w) !== JSON.stringify(db.settings.website);
   const pkgs = db.packages.filter((p) => p.active && !p.eventId).slice(0, 3);
   const cities = db.regions.filter((r) => r.active).length;
+  const q = useQuery();
+  const tab = q.get("tab", "konten");
+  const reviews = db.reviews ?? [];
+  const pendingCount = reviews.filter((r) => r.status === "pending").length;
   return (
     <Page>
-      <PageHeader title="Website" description={`Konten halaman booking publik di ${biz.domain}. Paket, lokasi, dan portfolio diambil langsung dari katalog.`} actions={<Button variant="ghost" onClick={() => window.open(`https://${biz.domain}`, "_blank", "noopener")}><ExternalLink />Buka website</Button>} />
+      <PageHeader title="Website" description={`Konten halaman booking publik di ${biz.domain}. Paket, lokasi, dan portfolio diambil langsung dari katalog.`} actions={<Button variant="ghost" onClick={() => window.open("/site", "_blank", "noopener")}><ExternalLink />Buka website</Button>} />
+      <Tabs value={tab} onValueChange={(v) => q.set({ tab: v === "konten" ? null : v })}>
+      <TabList variant="underline" items={[{ value: "konten", label: "Konten" }, { value: "ulasan", label: "Ulasan pelanggan", count: pendingCount }]} />
+      <TabPanel value="ulasan" className="mt-4 outline-none"><Reviews /></TabPanel>
+      <TabPanel value="konten" className="mt-4 outline-none">
       <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
         <div className="flex flex-col gap-4">
           <Field label="Judul utama">{(p) => <Input {...p} value={w.headline} onChange={(e) => setW({ ...w, headline: e.target.value })} />}</Field>
@@ -43,6 +56,36 @@ export default function Website() {
           </div>
         </div>
       </div>
+      </TabPanel>
+      </Tabs>
     </Page>
+  );
+}
+
+/** Moderasi ulasan: hanya ulasan dari pelanggan yang fotonya sudah dikirim, dan hanya yang disetujui tampil di website. */
+function Reviews() {
+  const { db, ix } = useDB();
+  const list = db.reviews ?? [];
+  const [reply, setReply] = React.useState<Record<string, string>>({});
+  if (!list.length) return <EmptyState title="Belum ada ulasan">Ulasan dikirim pelanggan dari halaman tracking setelah foto diterima. Bagian testimoni di website tetap tersembunyi sampai ada ulasan yang disetujui.</EmptyState>;
+  return (
+    <div className="flex flex-col gap-3">
+      {list.map((r) => { const b = ix.booking.get(r.bookingId); const c = ix.customer.get(r.customerId); return (
+        <div key={r.id} className="rounded-lg border border-line p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex gap-0.5 text-warning" aria-label={`${r.rating} bintang`}>{Array.from({ length: 5 }, (_, i) => <Star key={i} className={i < r.rating ? "size-4 fill-current" : "size-4 opacity-25"} />)}</span>
+            <span className="font-medium">{c?.name}</span><span className="font-mono text-xs text-ink-muted">{r.bookingId}</span>{b ? <span className="text-xs text-ink-muted">{ix.pkg.get(b.packageId)!.name}</span> : null}
+            <span className="ml-auto text-xs text-ink-muted">{dateTime(r.at)} WIB</span>
+            <StatusBadge tone={r.status === "approved" ? "success" : r.status === "pending" ? "warning" : "neutral"}>{r.status === "approved" ? "Tampil" : r.status === "pending" ? "Menunggu" : "Disembunyikan"}</StatusBadge>
+          </div>
+          <p className="mt-2 text-sm">{r.text || <span className="text-ink-muted">(tanpa komentar)</span>}</p>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <Field label="Balasan publik (opsional)" className="min-w-[260px] flex-1">{(p) => <Input {...p} value={reply[r.id] ?? r.reply ?? ""} onChange={(e) => setReply({ ...reply, [r.id]: e.target.value })} />}</Field>
+            <Button variant="primary" onClick={() => { const x = moderateReview(r.id, "approved", reply[r.id] ?? r.reply ?? ""); x.ok ? toast.success(x.message) : toast.error(x.message); }}>{r.status === "approved" ? "Simpan" : "Tampilkan"}</Button>
+            {r.status !== "hidden" ? <Button variant="ghost" onClick={() => { const x = moderateReview(r.id, "hidden"); x.ok ? toast.success(x.message) : toast.error(x.message); }}><EyeOff />Sembunyikan</Button> : null}
+          </div>
+        </div>
+      ); })}
+    </div>
   );
 }

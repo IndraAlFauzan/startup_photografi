@@ -142,7 +142,7 @@ function BookingDetail({ id, tab: initialTab }: { id: string; tab: string }) {
           <TabPanel value="sesi" className="flex flex-col gap-5 outline-none">
             <Props items={[
               ["Tanggal", dayLabel(b.start, reg.tz)], ["Jam", `${sessionRange(b.start, b.end, reg.tz)} (${b.durationMin} menit)`], ["Zona waktu", `${TZ_LABEL[reg.tz]} · ${reg.tz}`],
-              ["Lokasi", loc.name], ["Titik temu", loc.meetingPoint], ["Akses", loc.access], ["Kapasitas", `${loc.capacityPerSlot} sesi paralel`],
+              ["Lokasi", loc.name], ...(b.customAddress ? [["Alamat dari pelanggan", b.customAddress] as [string, string]] : []), ["Titik temu", loc.meetingPoint], ["Akses", loc.access], ["Kapasitas", `${loc.capacityPerSlot} sesi paralel`],
             ]} />
             <div className="flex flex-wrap gap-2">
               <Button disabled={!active || b.status !== "scheduled"} onClick={() => setDlg("reschedule")}><CalendarClock />Reschedule</Button>
@@ -169,8 +169,7 @@ function BookingDetail({ id, tab: initialTab }: { id: string; tab: string }) {
                     <span className="ml-auto flex items-center gap-2">
                       <StatusOf meta={assignMeta[a.status]} />
                       {a.status === "offered" ? (<>
-                        <Button size="sm" onClick={() => { const r = A.respondAssignment(a.id, true, true); r.ok ? toast.success("Dicatat: freelancer menerima (simulasi portal)") : toast.error(r.message); }}>Simulasikan terima</Button>
-                        <Button size="sm" variant="ghost" onClick={() => { A.respondAssignment(a.id, false, true); toast("Dicatat: freelancer menolak"); }}>Tolak</Button>
+                        <Button size="sm" variant="ghost" asChild><Link href={`/portal?as=${a.freelancerId}`} target="_blank">Lihat di portal freelancer</Link></Button>
                       </>) : null}
                       {(a.status === "accepted" || a.status === "offered") ? <Button size="sm" variant="ghost" onClick={() => { const r = A.cancelAssignment(a.id, "Dibatalkan admin"); r.ok ? toast.success(r.message) : toast.error(r.message); }}>Batalkan</Button> : null}
                     </span>

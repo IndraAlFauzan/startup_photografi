@@ -102,6 +102,28 @@ const PACKAGES: Package[] = PKG.map(([name, service, durationMin, photographers,
   addOnIds: [], active: i !== 11 || true,
   locations: LOCATIONS.filter((l) => serviceLocTypes[service].includes(l.type)).map((l) => ({ locationId: l.id, price: round(base * regionFactor(l.regionId)), active: l.active, durationMin: service === "Wisuda" && l.capacityPerSlot <= 3 ? durationMin + 15 : undefined })),
 }));
+// Lokasi pilihan pelanggan: satu per kota. Pelanggan mengetik alamatnya sendiri; kapasitas dibatasi oleh fotografer, bukan tempat.
+const CUSTOM_LOCATIONS: Location[] = REGIONS.map((r) => ({
+  id: `loc-c-${r.id.slice(3)}`, name: `Lokasi pilihanmu · ${r.city}`, regionId: r.id, type: "Lokasi pelanggan" as LocationType, address: `Alamat diisi pelanggan, ${r.city}`,
+  meetingPoint: "Sesuai alamat yang diisi pelanggan", access: "Pelanggan memastikan izin, tiket masuk, dan akses lokasi.", capacityPerSlot: 99, openHour: 6, closeHour: 19, active: true,
+}));
+PACKAGES.forEach((p) => CUSTOM_LOCATIONS.forEach((l) => p.locations.push({ locationId: l.id, price: round(PKG[Number(p.id.slice(4)) - 1]![7] * regionFactor(l.regionId)), active: true })));
+const PKG_COPY: Record<string, [string, string[]]> = {
+  "Wisuda Basic": ["Sesi singkat untuk wisudawan sendiri atau berdua. Cocok untuk foto toga, foto bareng sahabat, dan potret close-up dengan latar kampus.", ["Arahan pose dari fotografer", "Foto solo + 1–2 orang", "Retouch kulit & warna natural"]],
+  "Wisuda Plus Keluarga": ["Sesi lebih panjang untuk wisudawan bersama orang tua dan keluarga inti, termasuk foto formal dan candid.", ["Foto solo, keluarga inti & besar", "Hingga 10 orang dalam frame", "Retouch kulit & warna natural"]],
+  "Wisuda Group (5 orang)": ["Untuk geng kampus yang wisuda bareng. Satu sesi untuk lima wisudawan, masing-masing dapat foto solo dan foto grup.", ["5 wisudawan, foto solo tiap orang", "Foto grup kreatif", "File dibagi per orang"]],
+  "Prewedding Outdoor": ["Sesi santai di satu lokasi outdoor pilihan kalian, fokus pada cerita dan cahaya alami.", ["1 lokasi, 2 kali ganti outfit", "Konsep & moodboard bersama fotografer", "Color grading sinematik"]],
+  "Prewedding Premium": ["Sesi lengkap dua lokasi dengan dua fotografer untuk variasi angle dan cerita yang lebih utuh.", ["2 lokasi, 3 kali ganti outfit", "2 fotografer", "Konsep, moodboard & rundown"]],
+  "Wedding Akad": ["Dokumentasi akad nikah atau pemberkatan, dari persiapan hingga sesi foto keluarga.", ["Persiapan, akad & keluarga", "Foto detail dekorasi & cincin", "Sneak peek 10 foto H+2"]],
+  "Wedding Full Day": ["Dokumentasi penuh dari persiapan, akad, hingga resepsi, dengan dua fotografer agar tidak ada momen terlewat.", ["Persiapan sampai resepsi", "2 fotografer", "Sneak peek 20 foto H+2"]],
+  "Couple Session": ["Sesi berdua untuk anniversary, lamaran kecil, atau sekadar merayakan hubungan kalian.", ["1 lokasi, 1 kali ganti outfit", "Arahan pose natural", "Color grading hangat"]],
+  "Family Session": ["Foto keluarga hangat di taman, rumah, atau tempat favorit keluarga — anak-anak dan kakek nenek ikut.", ["Hingga 10 orang", "Foto keluarga besar & per keluarga inti", "Ramah anak, tempo santai"]],
+  "Personal Branding": ["Potret profesional untuk LinkedIn, portofolio, atau media sosial bisnismu.", ["2 kali ganti outfit", "Headshot & half body", "Retouch profesional"]],
+  "Event Dokumentasi 4 Jam": ["Dokumentasi acara seperti seminar, ulang tahun, atau peluncuran produk selama 4 jam.", ["Liputan acara 4 jam", "Foto peserta & pembicara", "Sneak peek di hari yang sama"]],
+  "Corporate Headshot (per 10 orang)": ["Headshot seragam untuk tim kantor, dengan latar dan pencahayaan konsisten.", ["10 orang per sesi", "Latar seragam", "Retouch profesional"]],
+};
+PACKAGES.forEach((p) => { const c = PKG_COPY[p.name]; if (c) { p.description = c[0]; p.facilities = [...c[1], "File resolusi penuh di Google Drive pribadi", "Halaman tracking progres"]; } });
+
 const ADDONS: AddOn[] = [
   ["Tambahan durasi 30 menit", 250_000], ["Tambahan 10 foto edit", 150_000], ["Tambahan anggota keluarga", 100_000],
   ["Tambahan fotografer", 750_000], ["Video highlight 1 menit", 600_000], ["Cetak foto 10R + bingkai", 200_000],
@@ -126,6 +148,8 @@ PACKAGES.forEach((p) => { if (p.service === "Corporate") p.eventId = "ev-7"; });
 const PROMOS: Promo[] = [
   { id: "pr-1", code: "WISUDA10", type: "percent", value: 10, start: "2026-11-01", end: "2026-12-31", limit: 500, used: 137, minTotal: 400_000, locationIds: [], packageIds: PACKAGES.filter((p) => p.service === "Wisuda").map((p) => p.id), active: true },
   { id: "pr-2", code: "AKHIRTAHUN", type: "amount", value: 250_000, start: "2026-12-01", end: "2026-12-31", limit: 100, used: 21, minTotal: 2_000_000, locationIds: [], packageIds: [], active: true },
+  { id: "pr-4", code: "PREWEDDES", type: "percent", value: 15, start: "2026-12-01", end: "2027-01-15", limit: 40, used: 9, minTotal: 2_000_000, locationIds: [], packageIds: PACKAGES.filter((p) => p.service === "Prewedding").map((p) => p.id), active: true },
+  { id: "pr-5", code: "KELUARGA20", type: "percent", value: 20, start: "2026-12-01", end: "2026-12-31", limit: 60, used: 23, minTotal: 1_000_000, locationIds: [], packageIds: PACKAGES.filter((p) => p.service === "Family").map((p) => p.id), active: true },
   { id: "pr-3", code: "BALI15", type: "percent", value: 15, start: "2026-09-01", end: "2026-11-30", limit: 50, used: 50, minTotal: 1_000_000, locationIds: LOCATIONS.filter((l) => l.regionId === rg("Badung").id).map((l) => l.id), packageIds: [], active: false },
 ];
 
@@ -151,6 +175,7 @@ REGIONS.forEach((r) => {
       bank: { name: pick(BANKS), last4: String(int(1000, 9999)), holder: name, verified: chance(0.94) },
       active: chance(0.96), onTimeRate: Math.min(1, 0.72 + rnd() * 0.28), joinedAt: iso(NOW.getTime() - int(30, 900) * DAY),
       offDays: chance(0.5) ? [pick([0, 1, 2])] : [],
+      blockedDates: chance(0.25) ? [`2026-12-${pad(int(6, 28), 2)}`] : [],
     });
   }
 });
@@ -245,7 +270,7 @@ function makeBooking(dateYmd: string, loc: Location, pkg: Package, startHour: nu
   else if (status === "session_done" && rawReady && (now - e) / DAY > 0.3) b.rawFiles = Math.round(pkg.photos * (0.9 + rnd() * 0.2));
   if (status === "editing") b.editedFiles = Math.round(pkg.edited * rnd() * 0.8);
   if (status === "editing_done" || status === "delivered") b.editedFiles = pkg.edited + int(0, 5);
-  if (status === "delivered") b.deliveredAt = iso(Math.min(now - 3600_000, Date.parse(b.editingDue!) + int(-4, 2) * DAY + int(0, 600) * MIN));
+  if (status === "delivered") b.deliveredAt = iso(Math.min(now - 3600_000, Date.parse(b.editingDue!) + (chance(0.88) ? -int(1, 4) * DAY : int(1, 2) * DAY) + int(0, 300) * MIN));
   if (chance(0.06)) b.tags.push(pick(["VIP", "Repeat", "Keluarga besar", "Butuh MUA"]));
   if (status === "editing" && chance(0.08)) b.priority = true;
   if (chance(0.06)) b.reschedules.push({ at: iso(Math.min(bookedAt + 2 * DAY, NOW.getTime() - HOUR_)), by: "Admin", from: { start: iso(s + DAY), end: iso(e + DAY) }, to: { start: iso(s), end: iso(e) } });
@@ -504,7 +529,7 @@ const SETTINGS: Settings = {
   booking: { dpPercent: 50, reservationMinutes: 180, finalDueDays: 1, cancellation: "DP tidak dapat dikembalikan untuk pembatalan kurang dari 7 hari sebelum sesi.", reschedule: "Reschedule gratis satu kali bila disepakati paling lambat H-2.", minGapMin: 15, allowFullPayment: true },
   assignment: { mode: "recommend", travelBufferSameCityMin: 45, travelBufferOtherCityMin: 180, photographerIsEditor: true, acceptDeadlineHours: 12, escalateBeforeHours: 24, respectCoverage: true },
   payment: { methods: ["QRIS", "Virtual Account", "Transfer bank"], payoutSchedule: "Mingguan", earningRequiresDelivered: true, earningRequiresPaid: true, deliveryRequiresPaid: true, refundPolicy: "Refund diproses maksimal 7 hari kerja ke rekening asal.", payoutAccount: "Saldo payment gateway tenant" },
-  website: { headline: "Abadikan momen penting Anda, di kota mana pun", subheadline: "Fotografer wisuda, prewedding, wedding dan keluarga di 18 kota di Indonesia.", about: "Kami bekerja dengan fotografer lokal terkurasi di setiap kota.", cta: "Pilih lokasi & jadwal", showPrices: true, policy: "Pembayaran DP 50% mengunci jadwal Anda." },
+  website: { headline: "Abadikan momen penting Anda, di kota mana pun", subheadline: "Fotografer lokal untuk wisuda, prewedding, wedding dan keluarga — dari Medan sampai Jayapura.", about: "Kami bekerja dengan fotografer lokal terkurasi di setiap kota.", cta: "Pilih lokasi & jadwal", showPrices: true, policy: "Pembayaran DP 50% mengunci jadwal Anda." },
 };
 
 const NOTIFICATIONS: AppNotification[] = [
@@ -521,7 +546,7 @@ const AUDIT: AuditLog[] = BOOKINGS.filter((b) => b.reschedules.length).slice(0, 
 
 export function createSeed(): DB {
   return {
-    version: 1, regions: REGIONS, locations: LOCATIONS, events: EVENTS, packages: PACKAGES, addOns: ADDONS, promos: PROMOS,
+    version: 1, reviews: [], regions: REGIONS, locations: [...LOCATIONS, ...CUSTOM_LOCATIONS], events: EVENTS, packages: PACKAGES, addOns: ADDONS, promos: PROMOS,
     customers: CUSTOMERS, freelancers: FREELANCERS, bookings: BOOKINGS, assignments: ASSIGNMENTS, folders: FOLDERS, files: [],
     transactions: TRANSACTIONS, reservations: RESERVATIONS, invoices: INVOICES, earnings: EARNINGS, batches: BATCHES, expenses: EXPENSES,
     messages: MESSAGES, conversations: CONVERSATIONS, automations: AUTOMATIONS, notifications: NOTIFICATIONS, audit: AUDIT,

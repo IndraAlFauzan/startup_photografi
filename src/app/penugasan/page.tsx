@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { StatusOf } from "@/components/ui/status-badge";
 import { useDB, useNow } from "@/data/store";
-import { respondAssignment, cancelAssignment } from "@/data/actions";
+import { cancelAssignment } from "@/data/actions";
 import { useQuery, useQueryText } from "@/lib/query";
 import { acceptedPhotographer } from "@/domain/rules";
 import { assignMeta } from "@/lib/status";
@@ -49,11 +49,11 @@ export default function Penugasan() {
           columns={[
             { id: "bk", header: "Booking", cell: (a) => <BookingRef id={a.bookingId} />, sort: (a) => a.bookingId, hideable: false },
             { id: "s", header: "Sesi (lokal)", cell: (a) => <SessionTime b={ix.booking.get(a.bookingId)!} />, sort: (a) => ix.booking.get(a.bookingId)!.start },
-            { id: "l", header: "Lokasi", cell: (a) => <LocationCell locationId={ix.booking.get(a.bookingId)!.locationId} /> },
+            { id: "l", header: "Lokasi", cell: (a) => <LocationCell locationId={ix.booking.get(a.bookingId)!.locationId} address={ix.booking.get(a.bookingId)!.customAddress} /> },
             { id: "f", header: "Freelancer", cell: (a) => <span className="block"><span className="block font-medium">{ix.fl.get(a.freelancerId)!.name}</span><span className="text-xs text-ink-muted">{a.source === "auto" ? "otomatis" : "manual"} · fee {rupiah(a.fee)}</span></span>, sort: (a) => ix.fl.get(a.freelancerId)!.name },
-            { id: "st", header: "Status", cell: (a) => <span className="flex flex-col gap-0.5"><StatusOf meta={assignMeta[a.status]} />{a.status === "offered" ? <span className={Date.parse(a.respondBy) - t < 12 * 3600_000 ? "text-2xs font-medium text-danger-fg" : "text-2xs text-ink-muted"}>batas {relative(a.respondBy, t)}</span> : null}</span> },
+            { id: "st", header: "Status", cell: (a) => <span className="flex flex-col gap-0.5"><StatusOf meta={assignMeta[a.status]} />{a.status === "declined" && a.declineReason ? <span className="text-2xs text-ink-muted">Alasan: {a.declineReason}</span> : null}{a.status === "offered" ? <span className={Date.parse(a.respondBy) - t < 12 * 3600_000 ? "text-2xs font-medium text-danger-fg" : "text-2xs text-ink-muted"}>batas {relative(a.respondBy, t)}</span> : null}</span> },
             { id: "act", header: "", hideable: false, cell: (a) => a.status === "offered" ? (
-              <span className="flex gap-1"><Button size="sm" onClick={() => { const r = respondAssignment(a.id, true, true); r.ok ? toast.success("Dicatat diterima (simulasi portal freelancer)") : toast.error(r.message); }}>Simulasikan terima</Button><Button size="sm" variant="ghost" onClick={() => { const r = cancelAssignment(a.id, "Tarik penawaran"); r.ok ? toast.success("Penawaran ditarik") : toast.error(r.message); }}>Tarik</Button></span>
+              <span className="flex gap-1"><Button size="sm" variant="ghost" asChild><Link href={`/portal?as=${a.freelancerId}`} target="_blank">Portal freelancer</Link></Button><Button size="sm" variant="ghost" onClick={() => { const r = cancelAssignment(a.id, "Tarik penawaran"); r.ok ? toast.success("Penawaran ditarik") : toast.error(r.message); }}>Tarik</Button></span>
             ) : a.status === "declined" ? <Button size="sm" variant="primary" onClick={() => setAssignFor(a.bookingId)}>Cari pengganti</Button> : <Button size="sm" variant="ghost" onClick={() => { const r = cancelAssignment(a.id, "Dibatalkan admin"); r.ok ? toast.success(r.message) : toast.error(r.message); }}>Batalkan</Button> },
           ]} />
       )}

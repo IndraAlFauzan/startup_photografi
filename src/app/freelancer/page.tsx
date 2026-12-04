@@ -99,7 +99,7 @@ function FreelancerSheet({ f, isNew, onClose }: { f: Freelancer; isNew?: boolean
         <div className="flex flex-col gap-5">
           <KV items={[
             ["Wilayah layanan", f.coverage.map((c) => ix.region.get(c)!.city).join(", ")], ["Keahlian", f.skills.join(", ")], ["Editing", f.canEdit ? `Ya · ${editingLoad(db, ix, f.id)}/${f.maxEditing} aktif` : "Tidak"],
-            ["Kapasitas", `${f.maxSessionsPerDay} sesi/hari`], ["Hari libur", f.offDays.map((d) => DOW[d]).join(", ") || "—"], ["Tarif dasar", rupiah(f.rate)],
+            ["Kapasitas", `${f.maxSessionsPerDay} sesi/hari`], ["Hari libur", f.offDays.map((d) => DOW[d]).join(", ") || "—"], ["Tanggal diblokir", (f.blockedDates ?? []).join(", ") || "—"], ["Portal", <a key="p" href={`/portal?as=${f.id}`} target="_blank" rel="noopener noreferrer" className="font-medium text-accent hover:underline">Lihat portal sebagai {f.name.split(" ")[0]}</a>], ["Tarif dasar", rupiah(f.rate)],
             ["Rekening", <span key="b" className="flex items-center gap-2">{f.bank.name} •••• {f.bank.last4} {f.bank.verified ? <StatusBadge tone="success">Terverifikasi</StatusBadge> : <Button size="sm" onClick={() => toast.success(verifyBank(f.id).message)}><ShieldCheck />Tandai terverifikasi</Button>}</span>],
           ]} />
           <div className="grid grid-cols-3 gap-2 text-sm">{(["pending", "eligible", "paid"] as const).map((s) => <div key={s} className="rounded-md border border-line px-3 py-2"><StatusOf meta={earningMeta[s]} /><div className="tabular mt-1 font-semibold">{rupiah(sum(s))}</div></div>)}</div>

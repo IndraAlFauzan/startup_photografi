@@ -101,6 +101,7 @@ export function SidebarContent({ collapsed = false, onNavigate, mobile }: { coll
           <DropdownMenuContent align="start" className="min-w-[260px]">
             <DropdownMenuLabel>{biz.domain}</DropdownMenuLabel>
             <DropdownMenuItem icon={<ExternalLink />} onSelect={() => window.open(`https://${biz.domain}`, "_blank", "noopener")}>Buka website booking</DropdownMenuItem>
+            <DropdownMenuItem icon={<ExternalLink />} onSelect={() => window.open("/portal", "_blank", "noopener")}>Buka Portal Freelancer</DropdownMenuItem>
             <DropdownMenuItem icon={<RotateCcw />} onSelect={() => { resetSimulation(); toast.success("Data simulasi dikembalikan ke kondisi awal"); }}>Reset data simulasi</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

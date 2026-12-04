@@ -1,5 +1,6 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/fraunces";
 
 @tailwind base;
 @tailwind components;
@@ -98,4 +99,50 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
+
+
+/* ---------- Website publik (editorial, hangat) ---------- */
+.site {
+  --s-bg: #ffffff; --s-card: #ffffff; --s-ink: #171614; --s-muted: #6b6864; --s-line: #e9e7e3; --s-soft: #f5f4f1;
+  background: var(--s-bg); color: var(--s-ink);
+}
+.site ::selection { background: var(--s-accent, #1f5f5b); color: #fff; }
+.site .font-display { font-family: "Fraunces Variable", Georgia, serif; font-optical-sizing: auto; letter-spacing: -0.02em; }
+
+/* --- Gerak: muncul saat masuk layar, zoom foto, transisi halaman & langkah --- */
+@keyframes site-fade { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes site-page { from { opacity: 0; } to { opacity: 1; } }
+@keyframes site-step { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes site-kenburns { from { transform: scale(1.14); } to { transform: scale(1); } }
+@keyframes site-zoomin { from { transform: scale(1); } to { transform: scale(1.1); } }
+@keyframes site-pop { 0% { transform: scale(.9); opacity: 0; } 60% { transform: scale(1.04); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes site-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.site .reveal { animation: site-fade 700ms cubic-bezier(.2,.7,.2,1) both; }
+.site .page-in { animation: site-page 450ms ease-out both; }
+.site .step-in { animation: site-step 420ms cubic-bezier(.2,.7,.2,1) both; }
+.site .pop { animation: site-pop 420ms cubic-bezier(.2,.7,.2,1) both; }
+.site .kenburns img { animation: site-kenburns 9s ease-out both; }
+.site .kenburns-in img { animation: site-zoomin 9s ease-out both; }
+.site .marquee { animation: site-marquee 32s linear infinite; }
+.site .marquee:hover { animation-play-state: paused; }
+/* Reveal saat di-scroll: elemen .rv tersembunyi sampai IntersectionObserver menambah .in */
+.site .rv { opacity: 0; transform: translateY(28px); transition: opacity 800ms cubic-bezier(.2,.7,.2,1), transform 800ms cubic-bezier(.2,.7,.2,1); transition-delay: var(--d, 0ms); }
+.site .rv.in { opacity: 1; transform: none; }
+/* Foto di dalam .rv-zoom ikut zoom-out halus ketika muncul */
+.site .rv-zoom img { transform: scale(1.18); transition: transform 1400ms cubic-bezier(.2,.7,.2,1); transition-delay: var(--d, 0ms); }
+.site .rv-zoom.in img { transform: scale(1); }
+.site .lift { transition: transform 300ms cubic-bezier(.2,.7,.2,1), box-shadow 300ms; }
+.site .lift:hover { transform: translateY(-4px); box-shadow: 0 18px 40px -18px rgba(20,18,15,.28); }
+@media (prefers-reduced-motion: reduce) {
+  .site .reveal, .site .page-in, .site .step-in, .site .pop, .site .kenburns img, .site .kenburns-in img, .site .marquee { animation: none; }
+  .site .rv, .site .rv-zoom img { opacity: 1; transform: none; transition: none; }
+  .site .lift:hover { transform: none; }
+}
+
+/* Cetak invoice pelanggan saja, tanpa elemen halaman lain */
+@media print {
+  body:has(#invoice-print) * { visibility: hidden; }
+  #invoice-print, #invoice-print * { visibility: visible; }
+  #invoice-print { position: absolute; inset: 0 auto auto 0; width: 100%; }
 }

@@ -66,7 +66,7 @@ export default function BookingPage() {
     <Page>
       <PageHeader title="Semua Booking" description="Hanya booking yang DP/pembayarannya sudah diterima atau diverifikasi. Reservasi checkout yang belum dibayar ada di tab terpisah dan tidak mengunci jadwal operasional." />
       <Tabs value={tab} onValueChange={(v) => q.set({ tab: v === "aktif" ? null : v })}>
-        <TabList variant="underline" items={[{ value: "aktif", label: "Booking", count: db.bookings.length }, { value: "reservasi", label: "Reservasi belum dibayar", count: rsv.filter((r) => r.status !== "expired").length }]} />
+        <TabList variant="underline" items={[{ value: "aktif", label: "Booking", count: db.bookings.length }, { value: "reservasi", label: "Reservasi checkout", count: rsv.filter((r) => r.status === "pending" || r.status === "late_payment").length }]} />
         <TabPanel value="aktif" className="mt-4 flex flex-col gap-3 outline-none">
           <ViewChips views={VIEWS.map((v) => ({ ...v, count: counts[v.id] }))} value={view} onChange={(v) => q.set({ view: v === "all" ? null : v })} />
           <Toolbar>
@@ -93,11 +93,12 @@ export default function BookingPage() {
               { id: "id", header: "Reservasi", cell: (r) => <span className="font-mono text-xs font-medium">{r.id}</span>, sort: (r) => r.id },
               { id: "c", header: "Calon pelanggan", cell: (r) => <span><span className="block font-medium">{r.customerName}</span><span className="text-xs text-ink-muted">{r.phone}</span></span> },
               { id: "p", header: "Paket", cell: (r) => ix.pkg.get(r.packageId)!.name },
-              { id: "l", header: "Lokasi", cell: (r) => <LocationCell locationId={r.locationId} /> },
+              { id: "l", header: "Lokasi", cell: (r) => <LocationCell locationId={r.locationId} address={r.customAddress} /> },
               { id: "s", header: "Slot diminta", cell: (r) => <SessionTime b={{ start: r.start, end: r.end, locationId: r.locationId } as never} />, sort: (r) => r.start },
-              { id: "a", header: "DP", align: "right", cell: (r) => rupiah(r.amount) },
+              { id: "a", header: "Dibayar", align: "right", cell: (r) => <span>{rupiah(r.amount)}<span className="block text-xs text-ink-muted">{r.payFull ? "Lunas" : "DP"}</span></span> },
               { id: "exp", header: "Batas bayar", cell: (r) => <span className="tabular">{dateTime(r.expiresAt)} WIB<span className="block text-xs text-ink-muted">{relative(r.expiresAt, t)}</span></span>, sort: (r) => r.expiresAt },
-              { id: "st", header: "Status", cell: (r) => r.status === "pending" ? <StatusBadge tone="neutral">Menunggu bayar</StatusBadge> : r.status === "expired" ? <StatusBadge tone="neutral">Kedaluwarsa</StatusBadge> : <StatusBadge tone="danger">Bayar setelah kedaluwarsa</StatusBadge>, sort: (r) => r.status },
+              { id: "st", header: "Status", cell: (r) => r.status === "pending" ? <StatusBadge tone="neutral">Menunggu bayar</StatusBadge> : r.status === "expired" ? <StatusBadge tone="neutral">Kedaluwarsa</StatusBadge> : r.status === "paid" ? <span className="flex flex-col gap-0.5"><StatusBadge tone="success">Dibayar</StatusBadge>{r.bookingId ? <a href={`/booking?id=${r.bookingId}`} className="font-mono text-xs text-ink-muted underline">{r.bookingId}</a> : null}</span> : <StatusBadge tone="danger">Bayar setelah kedaluwarsa</StatusBadge>, sort: (r) => r.status },
+              { id: "src", header: "Sumber", cell: (r) => r.source === "website" ? "Website" : "Admin" },
               { id: "act", header: "", hideable: false, cell: (r) => r.status === "late_payment" ? (
                 <span className="flex gap-1.5">
                   <Button size="sm" variant="primary" onClick={() => { const x = resolveLatePayment(r.id, "confirm"); x.ok ? toast.success(x.message) : toast.error(x.message); }}><CheckCircle2 />Buat booking</Button>

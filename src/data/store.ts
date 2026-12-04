@@ -35,6 +35,20 @@ export function resetSimulation() {
 }
 
 // ---- Persistensi lokal (IndexedDB) agar perubahan simulasi bertahan setelah refresh ----
+/** Melengkapi data tersimpan dari versi lama dengan katalog baru tanpa menghapus transaksi pengguna. */
+function migrate(saved: DB, fresh: DB) {
+  const locIds = new Set(saved.locations.map((l) => l.id));
+  fresh.locations.forEach((l) => { if (!locIds.has(l.id)) saved.locations.push(structuredClone(l)); });
+  saved.packages.forEach((p) => {
+    const f = fresh.packages.find((x) => x.id === p.id); if (!f) return;
+    f.locations.forEach((fl) => { if (!p.locations.some((x) => x.locationId === fl.locationId) && !locIds.has(fl.locationId)) p.locations.push({ ...fl }); });
+    if (/^.+: \d+ file foto, \d+ foto edit, durasi \d+ menit\.$/.test(p.description)) { p.description = f.description; p.facilities = [...f.facilities]; }
+  });
+  const promoIds = new Set(saved.promos.map((x) => x.id));
+  fresh.promos.forEach((x) => { if (!promoIds.has(x.id)) saved.promos.push(structuredClone(x)); });
+  saved.reviews ??= [];
+}
+
 const IDB = "photo-ops-sim", STORE = "kv", KEY = "db-v1";
 function idb(): Promise<IDBDatabase> {
   return new Promise((res, rej) => { const r = indexedDB.open(IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -53,7 +67,7 @@ export async function hydrate() {
   try {
     const d = await idb();
     const saved = await new Promise<DB | undefined>((res) => { const r = d.transaction(STORE).objectStore(STORE).get(KEY); r.onsuccess = () => res(r.result as DB | undefined); r.onerror = () => res(undefined); });
-    if (saved && Array.isArray(saved.bookings)) { db = saved; version = Math.max(version, saved.version) + 1; ix = buildIndex(db); listeners.forEach((l) => l()); }
+    if (saved && Array.isArray(saved.bookings)) { migrate(saved, db); db = saved; version = Math.max(version, saved.version) + 1; ix = buildIndex(db); listeners.forEach((l) => l()); }
   } catch { /* abaikan */ }
 }
 

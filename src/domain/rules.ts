@@ -201,6 +201,7 @@ export function recommend(db: DB, ix: Index, b: Booking, role: "photographer" | 
       else if (role === "photographer" && db.settings.assignment.respectCoverage && !f.coverage.includes(loc.regionId)) reason = `Di luar wilayah layanan (${fr.city})`;
       else if (role === "photographer" && !f.skills.includes(pkg.service)) reason = `Tidak melayani ${pkg.service}`;
       else if (role === "photographer" && f.offDays.includes(dow)) reason = "Hari libur rutin freelancer";
+      else if (role === "photographer" && f.blockedDates?.includes(day)) reason = "Tanggal diblokir freelancer (tidak tersedia)";
       else if (conflicts.some((c) => c.kind === "overlap")) reason = conflicts.find((c) => c.kind === "overlap")!.detail;
       else if (conflicts.length) reason = conflicts[0]!.detail;
       else if (role === "photographer" && sessionsThatDay >= f.maxSessionsPerDay) reason = `Kapasitas harian penuh (${sessionsThatDay}/${f.maxSessionsPerDay})`;

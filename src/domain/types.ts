@@ -8,7 +8,9 @@ export const TZ_LABEL: Record<TZ, string> = { "Asia/Jakarta": "WIB", "Asia/Makas
 
 export type Region = { id: string; province: string; city: string; tz: TZ; active: boolean };
 
-export type LocationType = "Kampus" | "Gedung wisuda" | "Venue pernikahan" | "Taman" | "Pantai" | "Outdoor" | "Studio mitra" | "Gedung kantor";
+export type LocationType = "Kampus" | "Gedung wisuda" | "Venue pernikahan" | "Taman" | "Pantai" | "Outdoor" | "Studio mitra" | "Gedung kantor" | "Lokasi pelanggan";
+/** Lokasi "pilihan pelanggan" per kota: alamat diisi pelanggan saat booking, harga mengikuti kota. */
+export const CUSTOM_LOC_TYPE: LocationType = "Lokasi pelanggan";
 export type Location = {
   id: string;
   name: string;
@@ -76,6 +78,8 @@ export type Freelancer = {
   joinedAt: string;
   /** hari libur rutin (0=Minggu) */
   offDays: number[];
+  /** Tanggal (YYYY-MM-DD, waktu lokal) yang diblokir freelancer lewat portal. */
+  blockedDates?: string[];
 };
 
 /** Status pekerjaan (progres) — terpisah dari pembayaran. */
@@ -110,6 +114,8 @@ export type Booking = {
   notes: Note[];
   reschedules: Reschedule[];
   trackingToken: string;
+  /** Alamat sesi yang diketik pelanggan (untuk lokasi pilihan pelanggan). */
+  customAddress?: string;
   trackingRevoked: boolean;
   rawFiles: number;
   editedFiles: number;
@@ -122,6 +128,7 @@ export type Assignment = {
   id: string; bookingId: string; freelancerId: string; role: AssignmentRole; status: AssignmentStatus;
   fee: number; // snapshot tarif saat dikonfirmasi
   createdAt: string; respondBy: string; source: "auto" | "manual";
+  respondedAt?: string; declineReason?: string;
 };
 
 export type FolderStatus = "ok" | "pending" | "failed" | "permission" | "sync_stale";
@@ -147,7 +154,18 @@ export type Transaction = {
   manual: boolean; // perlu verifikasi manual (tanpa webhook)
 };
 
-export type Reservation = { id: string; customerName: string; phone: string; packageId: string; locationId: string; start: string; end: string; createdAt: string; expiresAt: string; status: "pending" | "expired" | "late_payment"; amount: number; paidAt?: string };
+export type Reservation = {
+  id: string; customerName: string; phone: string; packageId: string; locationId: string; start: string; end: string; createdAt: string; expiresAt: string;
+  status: "pending" | "expired" | "late_payment" | "paid"; amount: number; paidAt?: string;
+  // Diisi oleh website booking publik
+  email?: string; eventId?: string; addOnIds?: string[]; price?: PriceSnapshot; payFull?: boolean; note?: string; method?: TxMethod; bookingId?: string; source?: "website" | "admin";
+  /** Token acak untuk halaman pembayaran — ID reservasi berurutan tidak dipakai sebagai akses. */
+  payToken?: string;
+  customAddress?: string;
+};
+
+/** Ulasan dari pelanggan lewat halaman tracking; tampil di website setelah disetujui admin. */
+export type Review = { id: string; bookingId: string; customerId: string; rating: number; text: string; at: string; status: "pending" | "approved" | "hidden"; reply?: string };
 
 export type Invoice = { id: string; bookingId: string; issuedAt: string; dueAt: string; sentVia: ("WhatsApp" | "Email")[] };
 
@@ -186,7 +204,7 @@ export type Integration = { key: IntegrationKey; name: string; status: "simulate
 export type UserRole = "Tenant Owner" | "Tenant Admin";
 export type TenantUser = { id: string; name: string; email: string; role: UserRole; permissions: string[]; active: boolean; lastActive: string };
 
-export type PortfolioCollection = { id: string; title: string; category: ServiceType; description: string; photos: number; cover: string; status: "Draft" | "Published"; order: number };
+export type PortfolioCollection = { id: string; title: string; category: ServiceType; description: string; photos: number; cover: string; status: "Draft" | "Published"; order: number; regionId?: string };
 
 export type Settings = {
   business: { name: string; legalName: string; phone: string; email: string; address: string; npwp: string; accent: string; domain: string };
@@ -198,6 +216,7 @@ export type Settings = {
 
 export type DB = {
   version: number;
+  reviews?: Review[];
   regions: Region[];
   locations: Location[];
   events: PhotoEvent[];

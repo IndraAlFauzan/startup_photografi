@@ -39,14 +39,14 @@ export function SessionTime({ b, showDate = true }: { b: Booking; showDate?: boo
   );
 }
 
-export function LocationCell({ locationId, sub = true }: { locationId: string; sub?: boolean }) {
+export function LocationCell({ locationId, sub = true, address }: { locationId: string; sub?: boolean; address?: string }) {
   const ix = getIndex();
   const l = ix.loc.get(locationId)!;
   const r = ix.region.get(l.regionId)!;
   return (
     <span className="block min-w-0 max-w-[240px]">
-      <span className="block truncate">{l.name}</span>
-      {sub ? <span className="block truncate text-xs text-ink-muted">{r.city} · {TZ_LABEL[r.tz]}</span> : null}
+      <span className="block truncate" title={address}>{address ?? l.name}</span>
+      {sub ? <span className="block truncate text-xs text-ink-muted">{address ? "Lokasi pelanggan · " : ""}{r.city} · {TZ_LABEL[r.tz]}</span> : null}
     </span>
   );
 }

@@ -182,3 +182,40 @@ Untuk mengganti ke backend (mis. NestJS):
 - Belum ada autentikasi, sehingga RBAC hanya diperagakan di halaman Pengguna & Hak Akses. Isolasi tenant wajib di backend.
 - Upload file dicatat sebagai jumlah file (metadata), bukan unggahan biner sungguhan.
 - Halaman tracking pelanggan, website publik, dan portal freelancer berada di luar cakupan dashboard admin. Datanya (token tracking, konten website, respons penugasan) sudah tersedia di model.
+
+## Portal Freelancer (`/portal`)
+
+Portal ini aplikasi terpisah untuk freelancer, terutama dipakai dari HP. Datanya sama dengan admin, jadi setiap aksi langsung terlihat di dashboard admin dan tercatat di Log Aktivitas atas nama freelancer.
+
+Fitur:
+- **Beranda:** penawaran baru, sesi hari ini, deadline editing, honor siap dibayar, pesan terbaru.
+- **Pekerjaan:**
+  - Menerima atau menolak penawaran sebelum batas waktu. Alasan penolakan wajib diisi, dan admin langsung mendapat notifikasi.
+  - Selama masih berupa penawaran, identitas pelanggan disembunyikan.
+- **Detail pekerjaan:**
+  - Informasi sesi dalam zona waktu lokasi, titik temu dan akses, link peta, kontak WhatsApp pelanggan (setelah diterima), dan tim.
+  - Tombol tahap berikutnya: Mulai sesi → Sesi selesai → Mulai editing → Editing selesai. Setiap tahap divalidasi dengan aturan yang sama seperti di admin.
+  - Pencatatan upload foto mentah dan hasil edit.
+  - Folder 03/04 sesuai peran. Folder bukti pembayaran dan info pembayaran tidak pernah tampil di portal.
+  - Pengiriman foto ke pelanggan tetap dilakukan admin.
+- **Jadwal & ketersediaan:** jadwal per hari, kalender untuk memblokir tanggal tertentu (ditolak bila sudah ada sesi yang diterima), libur rutin, kapasitas sesi per hari, dan kapasitas editing. Rekomendasi penugasan di admin langsung mengikuti pengaturan ini.
+- **Editing:** daftar editing aktif, yang terlambat, dan yang menunggu dikirim admin.
+- **Honor & rekening:**
+  - Rincian honor (snapshot tarif) beserta alasan bila belum memenuhi syarat.
+  - Riwayat transfer dan slip honor yang bisa dicetak.
+  - Penggantian rekening: payout ditahan sampai admin memverifikasi.
+- **Profil:** kontak, kota layanan, jenis layanan, kesediaan mengerjakan editing, dan performa.
+- **Notifikasi:** pesan WhatsApp otomatis untuk freelancer.
+
+Login masih disimulasikan: pilih freelancer di bar kuning "Simulasi login", atau buka `/portal?as=<id-freelancer>` dari halaman Freelancer di admin. Di produksi, ganti dengan autentikasi freelancer dan validasi kepemilikan data di backend.
+
+## Website publik & halaman pelanggan
+
+- `/site` — beranda: layanan, jadwal wisuda yang dibuka, kota, portfolio, paket & harga, FAQ.
+- `/site/layanan/[service]`, `/site/kota/[regionId]`, `/site/portfolio` — halaman detail.
+- `/site/booking` — booking 6 langkah: paket → kota & alamat yang diketik pelanggan → jadwal → tambahan → data diri → pembayaran. Alternatif: pilih event wisuda (lokasi tetap). Harga mengikuti kota; promo terbaik otomatis terpasang. Slot dicek terhadap ketersediaan fotografer di kota itu dan kuota event.
+- `/site/bayar/[token]` — pembayaran simulasi (QRIS/VA contoh, hitung mundur, batal & lepas slot). Bayar setelah kedaluwarsa masuk rekonsiliasi admin, tidak otomatis dikonfirmasi.
+- `/t/[token]` — halaman tracking pelanggan (token acak, bukan Booking ID): progres, sesi, pelunasan/unggah bukti, invoice, unggah referensi, pesan & permintaan ubah jadwal, ulasan.
+- `/site/cek` — kirim ulang link tracking ke WhatsApp pemesan (jawaban sama walau nomor tidak terdaftar).
+- Admin: Katalog → Website → tab **Ulasan pelanggan** (moderasi), Booking → tab **Reservasi checkout**.
+- Foto contoh dari Unsplash (kredit fotografer di lightbox). Ganti dengan karya sendiri sebelum produksi.

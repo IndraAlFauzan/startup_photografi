@@ -5,12 +5,16 @@
  *  2) mengubah store, 3) mencatat audit log, 4) memicu otomatisasi WhatsApp bila relevan.
  * Integrasi luar memakai adapter simulasi (integrations/simulated.ts).
  */
-import type { Assignment, AutomationRule, Booking, DB, Earning, Expense, MessageLog, WorkStatus, Settings, Location, Promo, AddOn, PortfolioCollection, Customer, TenantUser, IntegrationKey, Freelancer, PhotoEvent } from "@/domain/types";
+import type { Reservation, TxMethod, Assignment, AutomationRule, Booking, DB, Earning, Expense, MessageLog, WorkStatus, Settings, Location, Promo, AddOn, PortfolioCollection, Customer, TenantUser, IntegrationKey, Freelancer, PhotoEvent } from "@/domain/types";
+import { slotsFor, quote } from "@/domain/booking-engine";
 import { acceptedPhotographer, canTransition, earningEligible, editorOf, HOUR, outstanding, recommend, validateReschedule, WORK_LABEL, MIN, DAY } from "@/domain/rules";
 import { commit, getDB, getIndex, now } from "./store";
 import { drive, gateway, whatsapp, calendar } from "@/integrations/simulated";
 
 export const ACTOR = "Indra Al Fauzan";
+/** Pelaku yang dicatat di audit log. Portal freelancer menjalankan aksi atas nama freelancer. */
+let actor = ACTOR;
+export function asActor<T>(name: string, fn: () => T): T { const prev = actor; actor = name; try { return fn(); } finally { actor = prev; } }
 let seq = 1;
 const uid = (p: string) => `${p}-${Date.now().toString(36)}${(seq++).toString(36)}`;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -20,7 +24,7 @@ export type BulkCheck = { valid: { id: string; label: string }[]; invalid: { id:
 export type BulkResult = { done: string[]; failed: { id: string; reason: string }[] };
 
 function audit(entity: string, entityId: string, action: string, before?: string, after?: string, result: "ok" | "partial" | "failed" = "ok", ref?: string) {
-  getDB().audit.unshift({ id: uid("AU"), at: iso(now()), actor: ACTOR, entity, entityId, action, before, after, result, ref });
+  getDB().audit.unshift({ id: uid("AU"), at: iso(now()), actor, entity, entityId, action, before, after, result, ref });
 }
 
 // ---------------- WhatsApp otomatis (berbasis event, idempoten) ----------------
@@ -258,14 +262,13 @@ export function assign(bookingId: string, freelancerId: string, role: "photograp
   } else {
     triggerAutomation("job_offered", b, { type: "freelancer", id: f.id }, { batas_terima: new Date(a.respondBy).toLocaleString("id-ID") });
     audit("Penugasan", bookingId, source === "auto" ? "Penugasan otomatis" : "Tawarkan pekerjaan", undefined, f.name);
-    // Simulasi respons freelancer di portal: diterima setelah beberapa detik.
-    setTimeout(() => respondAssignment(a.id, true, true), 4000 + Math.random() * 4000);
+    // Freelancer merespons lewat Portal Freelancer (/portal).
   }
   commit();
-  return { ok: true, message: role === "editor" ? `Editing ${bookingId} dialihkan ke ${f.name}` : `Penawaran dikirim ke ${f.name} (menunggu diterima)` };
+  return { ok: true, message: role === "editor" ? `Editing ${bookingId} dialihkan ke ${f.name}` : `Penawaran dikirim ke ${f.name} — menunggu diterima di Portal Freelancer` };
 }
 
-export function respondAssignment(assignmentId: string, accept: boolean, simulated = false): Result {
+export function respondAssignment(assignmentId: string, accept: boolean, simulated = false, reason?: string): Result {
   const db = getDB(), ix = getIndex();
   const a = db.assignments.find((x) => x.id === assignmentId);
   if (!a || a.status !== "offered") return { ok: false, message: "Penawaran tidak lagi aktif" };
@@ -279,8 +282,9 @@ export function respondAssignment(assignmentId: string, accept: boolean, simulat
     triggerAutomation("photographer_assigned", b, { type: "customer" });
     void calendar.upsert();
     const f = ix.folder.get(b.id); if (f && !f.shared.freelancerIds.includes(a.freelancerId)) f.shared.freelancerIds.push(a.freelancerId);
-  } else a.status = "declined";
-  audit("Penugasan", b.id, accept ? "Freelancer menerima penugasan" : "Freelancer menolak penugasan", undefined, ix.fl.get(a.freelancerId)!.name + (simulated ? " (simulasi portal freelancer)" : ""));
+  } else { a.status = "declined"; a.declineReason = reason; }
+  a.respondedAt = iso(now());
+  audit("Penugasan", b.id, accept ? "Freelancer menerima penugasan" : "Freelancer menolak penugasan", undefined, ix.fl.get(a.freelancerId)!.name + (reason ? ` — ${reason}` : "") + (simulated ? " (simulasi portal freelancer)" : ""));
   commit();
   return { ok: true, message: accept ? "Penugasan diterima" : "Penugasan ditolak" };
 }
@@ -394,21 +398,11 @@ export function resolveLatePayment(rsvId: string, action: "confirm" | "refund"):
     const loc = ix.loc.get(r.locationId)!;
     const load = db.bookings.filter((b) => b.locationId === r.locationId && !b.exception && Date.parse(b.start) < Date.parse(r.end) && Date.parse(r.start) < Date.parse(b.end)).length;
     if (load >= loc.capacityPerSlot) return { ok: false, message: `Slot sudah penuh (${load}/${loc.capacityPerSlot}). Tawarkan jadwal lain atau refund.` };
-    const pkg = ix.pkg.get(r.packageId)!;
-    const price = pkg.locations.find((x) => x.locationId === r.locationId)!.price;
-    const cust: Customer = { id: uid("cu"), name: r.customerName, phone: r.phone, email: "", regionId: loc.regionId, tags: [], notes: "", createdAt: iso(now()) };
-    db.customers.push(cust);
-    const id = `BK-${7001 + db.bookings.length + 100}`;
-    const b: Booking = { id, customerId: cust.id, packageId: r.packageId, locationId: r.locationId, bookedAt: r.paidAt!, start: r.start, end: r.end, durationMin: pkg.durationMin, price: { base: price, addOns: [], discount: 0, total: price, dp: r.amount, dpPercent: db.settings.booking.dpPercent }, status: "scheduled", exception: null, payment: "dp", finalDue: iso(Date.parse(r.start) - DAY), editingDue: iso(Date.parse(r.end) + pkg.etaDays * DAY), priority: false, tags: ["Rekonsiliasi"], notes: [{ id: uid("nt"), at: iso(now()), by: ACTOR, text: `Dibuat dari ${r.id}: pembayaran masuk setelah reservasi kedaluwarsa.` }], reschedules: [], trackingToken: Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), trackingRevoked: false, rawFiles: 0, editedFiles: 0, version: 1 };
-    db.bookings.push(b);
-    db.transactions.push({ id: uid("TRX"), bookingId: id, kind: "DP", method: "QRIS", amount: r.amount, at: r.paidAt!, status: "success", gatewayRef: "xnd_late", proof: { status: "none" }, manual: false });
-    db.invoices.push({ id: `INV-2026-${String(db.invoices.length + 1).padStart(5, "0")}`, bookingId: id, issuedAt: iso(now()), dueAt: b.finalDue, sentVia: ["WhatsApp"] });
-    db.folders.push({ bookingId: id, driveId: "", path: `Photography Business/…/${id} - ${cust.name}`, status: "pending", counts: { payment: 0, customer: 0, raw: 0, edited: 0 }, lastSync: iso(now()), shared: { customer: false, freelancerIds: [] } });
+    const b = bookingFromReservation(r, ["Rekonsiliasi"], `Dibuat dari ${r.id}: pembayaran masuk setelah reservasi kedaluwarsa.`);
     r.status = "expired";
-    audit("Reservasi", r.id, "Rekonsiliasi: buat booking dari pembayaran terlambat", undefined, id);
+    audit("Reservasi", r.id, "Rekonsiliasi: buat booking dari pembayaran terlambat", undefined, b.id);
     commit();
-    triggerAutomation("booking_confirmed", b, { type: "customer" });
-    void retryFolder(id);
+    const id = b.id;
     return { ok: true, message: `Booking ${id} dibuat (slot masih tersedia)` };
   }
   r.status = "expired";
@@ -668,9 +662,10 @@ export function setPackagePrice(pkgId: string, locationId: string, price: number
   commit();
   return { ok: true, message: "Harga baru berlaku untuk booking berikutnya" };
 }
-export function savePackageMeta(pkgId: string, patch: Partial<Pick<DB["packages"][number], "name" | "description" | "durationMin" | "photos" | "edited" | "etaDays" | "active">>): Result {
+export function savePackageMeta(pkgId: string, patch: Partial<Pick<DB["packages"][number], "name" | "description" | "durationMin" | "photos" | "edited" | "etaDays" | "active" | "facilities">>): Result {
   const p = getDB().packages.find((x) => x.id === pkgId); if (!p) return { ok: false, message: "Paket tidak ditemukan" };
   if (patch.durationMin !== undefined && patch.durationMin < 15) return { ok: false, message: "Durasi minimal 15 menit" };
+  if (patch.facilities) patch.facilities = patch.facilities.map((f) => f.trim()).filter(Boolean).slice(0, 12);
   Object.assign(p, patch); audit("Paket", pkgId, "Ubah detail paket"); commit();
   return { ok: true, message: "Paket disimpan" };
 }
@@ -791,3 +786,311 @@ export function updateUser(id: string, patch: Partial<Pick<TenantUser, "permissi
 export function markNotifications(ids: string[], read = true) { getDB().notifications.forEach((n) => { if (ids.includes(n.id)) n.read = read; }); commit(); }
 
 export { MIN, DAY };
+
+
+// ---------------- Portal freelancer ----------------
+/** Tahap yang boleh diubah freelancer sendiri. Pengiriman foto ke pelanggan tetap oleh admin (butuh cek pelunasan). */
+export const FREELANCER_STEPS: WorkStatus[] = ["in_session", "session_done", "editing_queue", "editing", "editing_done"];
+const flName = (fid: string) => `${getIndex().fl.get(fid)?.name ?? fid} (portal freelancer)`;
+
+function notifyAdmin(kind: "assignment" | "editing" | "system", title: string, body: string, href: string) {
+  getDB().notifications.unshift({ id: uid("nt"), at: iso(now()), kind, title, body, href, read: false });
+}
+
+export function flRespond(fid: string, assignmentId: string, accept: boolean, reason = ""): Result {
+  const db = getDB(), ix = getIndex();
+  const a = db.assignments.find((x) => x.id === assignmentId);
+  if (!a || a.freelancerId !== fid) return { ok: false, message: "Penawaran ini bukan untuk Anda" };
+  if (a.status !== "offered") return { ok: false, message: "Penawaran sudah tidak aktif" };
+  if (Date.parse(a.respondBy) < now()) return { ok: false, message: "Batas waktu respons sudah lewat — hubungi admin" };
+  if (!accept && !reason.trim()) return { ok: false, message: "Tulis alasan menolak agar admin bisa mencari pengganti" };
+  const r = asActor(flName(fid), () => respondAssignment(assignmentId, accept, false, reason.trim() || undefined));
+  if (r.ok && !accept) { notifyAdmin("assignment", "Penugasan ditolak freelancer", `${a.bookingId} · ${ix.fl.get(fid)!.name}: ${reason}`, "/penugasan?view=declined"); commit(); }
+  return r.ok ? { ok: true, message: accept ? "Pekerjaan diterima. Jadwal & akses folder sudah ditambahkan." : "Penolakan dikirim ke admin" } : r;
+}
+
+export function flRole(fid: string, bookingId: string): { photographer: boolean; editor: boolean } {
+  const ix = getIndex();
+  const list = (ix.assignmentsByBooking.get(bookingId) ?? []).filter((a) => a.freelancerId === fid && a.status === "accepted");
+  const ed = editorOf(ix, bookingId);
+  return { photographer: list.some((a) => a.role === "photographer"), editor: ed?.freelancerId === fid };
+}
+
+export function flTransition(fid: string, bookingId: string, to: WorkStatus): Result {
+  const role = flRole(fid, bookingId);
+  if (!role.photographer && !role.editor) return { ok: false, message: "Anda tidak ditugaskan pada booking ini" };
+  if (!FREELANCER_STEPS.includes(to)) return { ok: false, message: "Tahap ini hanya bisa diubah admin" };
+  const editingStep = to === "editing" || to === "editing_done" || to === "editing_queue";
+  if (editingStep && !role.editor) return { ok: false, message: "Editing booking ini dialihkan ke editor lain" };
+  if (!editingStep && !role.photographer) return { ok: false, message: "Hanya fotografer sesi yang bisa mengubah status sesi" };
+  const r = asActor(flName(fid), () => applyTransition([bookingId], to));
+  if (r.done.length) {
+    if (to === "editing_done") { notifyAdmin("editing", "Editing selesai — siap dikirim", `${bookingId} · ${getIndex().fl.get(fid)!.name}`, "/pengiriman"); commit(); }
+    return { ok: true, message: `Status diperbarui: ${WORK_LABEL[to]}` };
+  }
+  const why = r.failed[0]?.reason ?? "Tidak bisa diubah";
+  return { ok: false, message: /lunas|pelunasan|pembayaran/i.test(why) ? "Menunggu konfirmasi admin" : why };
+}
+
+export function flUpload(fid: string, bookingId: string, sub: "raw" | "edited", count: number): Result {
+  const role = flRole(fid, bookingId);
+  if (sub === "raw" && !role.photographer) return { ok: false, message: "Hanya fotografer sesi yang mengunggah foto mentah" };
+  if (sub === "edited" && !role.editor) return { ok: false, message: "Hanya editor yang mengunggah hasil editing" };
+  if (!(count > 0)) return { ok: false, message: "Jumlah file harus lebih dari 0" };
+  return asActor(flName(fid), () => recordUpload(bookingId, sub, count));
+}
+
+export function flSetAvailability(fid: string, patch: { offDays?: number[]; blockedDates?: string[]; maxSessionsPerDay?: number; maxEditing?: number }): Result {
+  const db = getDB(), ix = getIndex();
+  const f = ix.fl.get(fid); if (!f) return { ok: false, message: "Tidak ditemukan" };
+  if (patch.maxSessionsPerDay !== undefined && (patch.maxSessionsPerDay < 1 || patch.maxSessionsPerDay > 12)) return { ok: false, message: "Kapasitas sesi 1–12 per hari" };
+  if (patch.maxEditing !== undefined && (patch.maxEditing < 0 || patch.maxEditing > 20)) return { ok: false, message: "Kapasitas editing 0–20" };
+  // Tanggal yang sudah ada sesi diterima tidak bisa diblokir.
+  if (patch.blockedDates) {
+    const busy = new Set((ix.assignmentsByFreelancer.get(fid) ?? []).filter((a) => a.status === "accepted" && a.role === "photographer").map((a) => { const b = ix.booking.get(a.bookingId)!; return b.exception ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: ix.region.get(ix.loc.get(b.locationId)!.regionId)!.tz }).format(Date.parse(b.start)); }));
+    const clash = patch.blockedDates.filter((d) => busy.has(d) && !(f.blockedDates ?? []).includes(d));
+    if (clash.length) return { ok: false, message: `Sudah ada sesi diterima pada ${clash.join(", ")}. Minta admin mengalihkan dulu.` };
+  }
+  const before = JSON.stringify({ offDays: f.offDays, blockedDates: f.blockedDates, maxSessionsPerDay: f.maxSessionsPerDay, maxEditing: f.maxEditing });
+  Object.assign(f, patch);
+  asActor(flName(fid), () => audit("Freelancer", fid, "Ubah ketersediaan", before, JSON.stringify(patch)));
+  commit();
+  void db;
+  return { ok: true, message: "Ketersediaan diperbarui. Rekomendasi penugasan admin langsung mengikuti." };
+}
+
+export function flUpdateBank(fid: string, bank: { name: string; last4: string; holder: string }): Result {
+  const f = getIndex().fl.get(fid); if (!f) return { ok: false, message: "Tidak ditemukan" };
+  if (!/^\d{4}$/.test(bank.last4)) return { ok: false, message: "Isi 4 digit terakhir nomor rekening" };
+  if (!bank.holder.trim()) return { ok: false, message: "Nama pemilik rekening wajib diisi" };
+  const before = `${f.bank.name} •••• ${f.bank.last4}`;
+  f.bank = { ...bank, verified: false };
+  asActor(flName(fid), () => audit("Freelancer", fid, "Ganti rekening (perlu verifikasi admin)", before, `${bank.name} •••• ${bank.last4}`));
+  notifyAdmin("system", "Freelancer mengganti rekening", `${f.name} · ${bank.name} •••• ${bank.last4} — perlu verifikasi`, `/freelancer?id=${fid}`);
+  commit();
+  return { ok: true, message: "Rekening disimpan. Payout ditahan sampai admin memverifikasi." };
+}
+
+export function flUpdateProfile(fid: string, patch: { phone?: string; email?: string; coverage?: string[]; skills?: Freelancer["skills"]; canEdit?: boolean }): Result {
+  const f = getIndex().fl.get(fid); if (!f) return { ok: false, message: "Tidak ditemukan" };
+  if (patch.phone !== undefined && !/^08\d{8,12}$/.test(patch.phone.replace(/[\s-]/g, ""))) return { ok: false, message: "Format nomor 08xxxxxxxxxx" };
+  if (patch.coverage && !patch.coverage.length) return { ok: false, message: "Pilih minimal satu kota" };
+  if (patch.skills && !patch.skills.length) return { ok: false, message: "Pilih minimal satu layanan" };
+  Object.assign(f, patch);
+  asActor(flName(fid), () => audit("Freelancer", fid, "Ubah profil dari portal"));
+  commit();
+  return { ok: true, message: "Profil diperbarui" };
+}
+
+
+// ---------------- Website publik & halaman tracking pelanggan ----------------
+const normPhone = (p: string) => p.replace(/[^\d]/g, "").replace(/^62/, "0");
+const token = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => "abcdefghjkmnpqrstuvwxyz23456789"[x % 31]).join("");
+function nextBookingId() { let max = 7000; for (const b of getDB().bookings) { const n = Number(b.id.slice(3)); if (n > max) max = n; } return `BK-${max + 1}`; }
+
+/** Membuat booking aktif dari reservasi yang sudah dibayar (dipakai checkout dan rekonsiliasi). */
+function bookingFromReservation(r: Reservation, tags: string[] = [], note?: string): Booking {
+  const db = getDB(), ix = getIndex();
+  const loc = ix.loc.get(r.locationId)!;
+  const pkg = ix.pkg.get(r.packageId)!;
+  const pl = pkg.locations.find((x) => x.locationId === r.locationId)!;
+  // Pelanggan lama dikenali dari nomor WhatsApp agar riwayat tidak terpecah.
+  let cust = db.customers.find((c) => normPhone(c.phone) === normPhone(r.phone));
+  if (!cust) { cust = { id: uid("cu"), name: r.customerName, phone: normPhone(r.phone), email: r.email ?? "", regionId: loc.regionId, tags: [], notes: "", createdAt: iso(now()) }; db.customers.push(cust); }
+  else if (r.email && !cust.email) cust.email = r.email;
+  const price = r.price ?? { base: pl.price, addOns: [], discount: 0, total: pl.price, dp: r.amount, dpPercent: db.settings.booking.dpPercent };
+  const id = nextBookingId();
+  const paidAt = r.paidAt ?? iso(now());
+  const full = r.payFull || r.amount >= price.total;
+  const b: Booking = {
+    id, customerId: cust.id, packageId: r.packageId, locationId: r.locationId, eventId: r.eventId, bookedAt: paidAt, start: r.start, end: r.end, durationMin: (Date.parse(r.end) - Date.parse(r.start)) / MIN,
+    price, status: "scheduled", exception: null, payment: full ? "paid" : "dp", finalDue: iso(Math.max(Date.parse(r.start) - db.settings.booking.finalDueDays * DAY, Math.min(Date.parse(r.start), Date.parse(paidAt) + 2 * HOUR))), // booking mendadak: pelunasan sebelum sesi editingDue: iso(Date.parse(r.end) + pkg.etaDays * DAY),
+    priority: false, tags: [...tags, ...(r.source === "website" ? ["Website"] : [])], notes: note ? [{ id: uid("nt"), at: iso(now()), by: "Sistem", text: note }] : r.note ? [{ id: uid("nt"), at: iso(now()), by: "Pelanggan", text: r.note }] : [],
+    reschedules: [], trackingToken: token(), trackingRevoked: false, customAddress: r.customAddress, rawFiles: 0, editedFiles: 0, version: 1,
+  };
+  db.bookings.push(b);
+  db.transactions.push({ id: uid("TRX"), bookingId: id, kind: full ? "FULL" : "DP", method: r.method ?? "QRIS", amount: r.amount, at: paidAt, status: "success", gatewayRef: `sim_${r.id.toLowerCase()}`, proof: { status: "none" }, manual: false });
+  db.invoices.push({ id: `INV-2026-${String(db.invoices.length + 1).padStart(5, "0")}`, bookingId: id, issuedAt: paidAt, dueAt: b.finalDue, sentVia: ["WhatsApp"] });
+  const reg = ix.region.get(loc.regionId)!;
+  db.folders.push({ bookingId: id, driveId: "", path: `Photography Business/${reg.province}/${reg.city}/${loc.name}/${r.start.slice(0, 4)}/${r.start.slice(5, 7)}/${r.start.slice(0, 10)}/${id} - ${cust.name}`, status: "pending", counts: { payment: 0, customer: 0, raw: 0, edited: 0 }, lastSync: iso(now()), shared: { customer: false, freelancerIds: [] } });
+  if (r.price?.promoCode) { const p = db.promos.find((x) => x.code === r.price!.promoCode); if (p) p.used++; }
+  r.bookingId = id;
+  return b;
+}
+
+export function expireReservations() {
+  const t = now(); let changed = false;
+  getDB().reservations.forEach((r) => { if (r.status === "pending" && Date.parse(r.expiresAt) < t) { r.status = "expired"; changed = true; } });
+  if (changed) commit();
+}
+
+export type BookingInput = { customAddress?: string; locationId: string; packageId: string; start: number; eventId?: string; addOnIds: string[]; promoCode?: string; payFull: boolean; name: string; phone: string; email?: string; note?: string; method: TxMethod };
+
+/** Checkout: membuat reservasi sementara (slot dikunci selama batas waktu pembayaran). Belum masuk daftar booking aktif. */
+export function createReservation(input: BookingInput): Result & { id?: string; payToken?: string } {
+  expireReservations();
+  const db = getDB(), ix = getIndex();
+  const loc = ix.loc.get(input.locationId), pkg = ix.pkg.get(input.packageId);
+  if (!loc || !pkg) return { ok: false, message: "Lokasi atau paket tidak ditemukan" };
+  if (!input.name.trim()) return { ok: false, message: "Nama wajib diisi" };
+  if (!/^0\d{9,13}$/.test(normPhone(input.phone))) return { ok: false, message: "Nomor WhatsApp tidak valid (contoh 081234567890)" };
+  if (input.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.email)) return { ok: false, message: "Format email tidak valid" };
+  const custom = loc.type === "Lokasi pelanggan";
+  if (custom && (input.customAddress ?? "").trim().length < 8) return { ok: false, message: "Tulis alamat atau nama tempat sesi foto (minimal 8 karakter)" };
+  const tz = ix.region.get(loc.regionId)!.tz;
+  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(input.start);
+  // Validasi ulang slot & harga tepat sebelum mengunci (mencegah dobel pesan).
+  const slot = slotsFor(db, ix, { locationId: loc.id, packageId: pkg.id, ymd, eventId: input.eventId }, now()).find((s) => s.start === input.start);
+  if (!slot) return { ok: false, message: "Jadwal tidak tersedia" };
+  if (!slot.ok) return { ok: false, message: `Jadwal ini baru saja tidak tersedia: ${slot.reason}. Silakan pilih jam lain.` };
+  if (input.payFull && !db.settings.booking.allowFullPayment) return { ok: false, message: "Pembayaran lunas langsung tidak diaktifkan" };
+  const q = quote(db, ix, { locationId: loc.id, packageId: pkg.id, addOnIds: input.addOnIds, promoCode: input.promoCode, payFull: input.payFull, eventId: input.eventId, ymd });
+  if (input.promoCode && q.promoError) return { ok: false, message: q.promoError };
+  const id = `RSV-${String(9100 + db.reservations.length).padStart(5, "0")}`;
+  const t = now();
+  db.reservations.unshift({ id, customerName: input.name.trim(), phone: normPhone(input.phone), email: input.email?.trim() || undefined, packageId: pkg.id, locationId: loc.id, eventId: input.eventId, start: iso(slot.start), end: iso(slot.end), createdAt: iso(t), expiresAt: iso(t + db.settings.booking.reservationMinutes * MIN), status: "pending", amount: q.payNow, addOnIds: input.addOnIds, price: q.snapshot, payFull: input.payFull, note: input.note?.trim() || undefined, method: input.method, source: "website", payToken: token(), customAddress: custom ? input.customAddress!.trim().slice(0, 300) : undefined });
+  asActor("Website booking", () => audit("Reservasi", id, "Reservasi dibuat dari website", undefined, `${pkg.name} · ${loc.name} · ${input.payFull ? "lunas" : "DP"} Rp${q.payNow.toLocaleString("id-ID")}`));
+  commit();
+  return { ok: true, message: "Slot dikunci sementara", id, payToken: db.reservations[0]!.payToken };
+}
+
+export const reservationByPayToken = (tok: string) => getDB().reservations.find((r) => r.payToken === tok && r.source === "website");
+
+/** Pelanggan membatalkan checkout sebelum membayar: slot langsung dilepas. */
+export function cancelReservation(payTok: string): Result {
+  const r = reservationByPayToken(payTok); if (!r) return { ok: false, message: "Reservasi tidak ditemukan" };
+  if (r.status !== "pending") return { ok: false, message: "Reservasi sudah tidak aktif" };
+  r.status = "expired"; r.expiresAt = iso(now());
+  asActor("Website booking", () => audit("Reservasi", r.id, "Checkout dibatalkan pelanggan — slot dilepas"));
+  commit();
+  return { ok: true, message: "Checkout dibatalkan dan slot dilepas" };
+}
+
+/**
+ * Simulasi webhook payment gateway untuk reservasi.
+ * Sebelum batas waktu → booking aktif dibuat. Setelah kedaluwarsa → masuk antrean rekonsiliasi admin, TIDAK otomatis dikonfirmasi.
+ */
+export function payReservation(rsvId: string): Result & { token?: string; bookingId?: string; late?: boolean } {
+  const db = getDB();
+  const r = db.reservations.find((x) => x.id === rsvId);
+  if (!r) return { ok: false, message: "Reservasi tidak ditemukan" };
+  if (r.status === "paid" && r.bookingId) { const b = getIndex().booking.get(r.bookingId)!; return { ok: true, message: "Sudah dibayar", token: b.trackingToken, bookingId: b.id }; }
+  const t = now();
+  if (r.status === "late_payment") return { ok: false, message: "Pembayaran sedang direkonsiliasi admin", late: true };
+  if (r.status === "expired" || Date.parse(r.expiresAt) < t) {
+    r.status = "late_payment"; r.paidAt = iso(t);
+    notifyAdminPublic("payment", "Pembayaran masuk setelah reservasi kedaluwarsa", `${r.id} · ${r.customerName}`, "/booking?tab=reservasi");
+    asActor("Payment gateway (simulasi)", () => audit("Reservasi", r.id, "Pembayaran terlambat diterima — perlu rekonsiliasi", undefined, `Rp${r.amount.toLocaleString("id-ID")}`, "partial"));
+    commit();
+    return { ok: false, late: true, message: "Pembayaran diterima setelah batas waktu. Admin akan memeriksa ketersediaan slot dan menghubungi Anda (konfirmasi atau refund)." };
+  }
+  r.paidAt = iso(t);
+  const b = bookingFromReservation(r);
+  r.status = "paid";
+  asActor("Payment gateway (simulasi)", () => audit("Booking", b.id, "Booking terkonfirmasi dari website", undefined, `${r.id} · ${b.payment === "paid" ? "lunas" : "DP"}`));
+  commit();
+  triggerAutomation("booking_confirmed", b, { type: "customer" });
+  void retryFolder(b.id);
+  if (getDB().settings.assignment.mode === "auto") { const chk = autoAssignCheck([b.id]); if (chk.valid.length) applyAutoAssign(chk.picks); }
+  else notifyAdminPublic("booking", "Booking baru dari website", `${b.id} · ${r.customerName} — perlu ditugaskan`, `/booking?id=${b.id}`);
+  commit();
+  return { ok: true, message: "Pembayaran berhasil", token: b.trackingToken, bookingId: b.id };
+}
+
+function notifyAdminPublic(kind: "booking" | "payment" | "message" | "system", title: string, body: string, href: string) {
+  getDB().notifications.unshift({ id: uid("nt"), at: iso(now()), kind, title, body, href, read: false });
+}
+
+export const bookingByToken = (tok: string) => getDB().bookings.find((b) => b.trackingToken === tok && !b.trackingRevoked);
+
+/** Pelunasan lewat halaman tracking (QRIS/VA simulasi → langsung berhasil). */
+export function customerPayRemaining(tok: string, method: TxMethod): Result {
+  const b = bookingByToken(tok); if (!b) return { ok: false, message: "Link tidak berlaku" };
+  const ix = getIndex(); const rest = outstanding(ix, b);
+  if (rest <= 0) return { ok: false, message: "Tagihan sudah lunas" };
+  if (b.exception) return { ok: false, message: "Booking tidak aktif" };
+  getDB().transactions.push({ id: uid("TRX"), bookingId: b.id, kind: "FINAL", method, amount: rest, at: iso(now()), status: "success", gatewayRef: `sim_${Math.random().toString(36).slice(2, 10)}`, proof: { status: "none" }, manual: false });
+  b.payment = "paid"; b.version++;
+  asActor("Payment gateway (simulasi)", () => audit("Transaksi", b.id, "Pelunasan dari halaman tracking", undefined, `Rp${rest.toLocaleString("id-ID")} · ${method}`));
+  getDB().earnings.filter((e) => e.bookingId === b.id && e.status === "pending").forEach((e) => { if (earningEligible(getDB(), getIndex(), b.id).ok) e.status = "eligible"; });
+  commit();
+  triggerAutomation("final_payment_success", b, { type: "customer" });
+  return { ok: true, message: "Pelunasan berhasil. Terima kasih!" };
+}
+
+export function customerUploadProof(tok: string, amount: number, fileName: string): Result {
+  const b = bookingByToken(tok); if (!b) return { ok: false, message: "Link tidak berlaku" };
+  const rest = outstanding(getIndex(), b);
+  if (rest <= 0) return { ok: false, message: "Tagihan sudah lunas" };
+  if (!(amount > 0) || amount > rest) return { ok: false, message: `Nominal 1 – Rp${rest.toLocaleString("id-ID")}` };
+  if ((getIndex().txByBooking.get(b.id) ?? []).some((t) => t.status === "processing")) return { ok: false, message: "Bukti sebelumnya masih diperiksa admin" };
+  getDB().transactions.push({ id: uid("TRX"), bookingId: b.id, kind: "FINAL", method: "Transfer bank", amount, at: iso(now()), status: "processing", proof: { status: "uploaded", file: fileName || `bukti-${b.id}.jpg` }, manual: true });
+  const f = getIndex().folder.get(b.id); if (f) f.counts.payment++;
+  notifyAdminPublic("payment", "Bukti pelunasan perlu diverifikasi", `${b.id} · transfer bank Rp${amount.toLocaleString("id-ID")}`, "/keuangan/verifikasi");
+  asActor("Pelanggan (halaman tracking)", () => audit("Transaksi", b.id, "Pelanggan mengunggah bukti transfer", undefined, `Rp${amount.toLocaleString("id-ID")}`));
+  commit();
+  return { ok: true, message: "Bukti terkirim. Admin akan memverifikasi, biasanya kurang dari 1×24 jam." };
+}
+
+export function customerUploadFiles(tok: string, count: number): Result {
+  const b = bookingByToken(tok); if (!b) return { ok: false, message: "Link tidak berlaku" };
+  const f = getIndex().folder.get(b.id); if (!f || f.status === "failed") return { ok: false, message: "Folder sedang disiapkan, coba lagi nanti" };
+  if (!(count > 0)) return { ok: false, message: "Pilih file terlebih dulu" };
+  f.counts.customer += count; f.lastSync = iso(now());
+  asActor("Pelanggan (halaman tracking)", () => audit("Folder", b.id, `Pelanggan mengunggah ${count} file referensi`));
+  commit();
+  return { ok: true, message: `${count} file terunggah ke folder Anda` };
+}
+
+/** Pesan / permintaan dari halaman tracking masuk ke Customer Inbox (bukan langsung mengubah data). */
+export function customerMessage(tok: string, text: string, kind: "message" | "reschedule" = "message"): Result {
+  const b = bookingByToken(tok); if (!b) return { ok: false, message: "Link tidak berlaku" };
+  if (!text.trim()) return { ok: false, message: "Tulis pesan terlebih dulu" };
+  const db = getDB();
+  let c = db.conversations.find((x) => x.customerId === b.customerId);
+  const body = kind === "reschedule" ? `[Permintaan ubah jadwal ${b.id}] ${text.trim()}` : text.trim();
+  if (!c) { c = { id: uid("CV"), customerId: b.customerId, bookingIds: [b.id], status: "unread", lastAt: iso(now()), internalNotes: [], messages: [] }; db.conversations.unshift(c); }
+  c.messages.push({ id: uid("m"), from: "customer", text: body, at: iso(now()) }); c.status = "unread"; c.lastAt = iso(now());
+  if (!c.bookingIds.includes(b.id)) c.bookingIds.push(b.id);
+  if (kind === "reschedule") notifyAdminPublic("booking", "Pelanggan mengajukan perubahan jadwal", `${b.id} · ${getIndex().customer.get(b.customerId)!.name}`, `/inbox?id=${c.id}`);
+  commit();
+  return { ok: true, message: kind === "reschedule" ? "Permintaan terkirim. Admin akan mengonfirmasi jadwal baru lewat WhatsApp." : "Pesan terkirim ke tim kami" };
+}
+
+export function submitReview(tok: string, rating: number, text: string): Result {
+  const b = bookingByToken(tok); if (!b) return { ok: false, message: "Link tidak berlaku" };
+  if (b.status !== "delivered") return { ok: false, message: "Ulasan bisa diberikan setelah foto diterima" };
+  if (rating < 1 || rating > 5) return { ok: false, message: "Pilih 1–5 bintang" };
+  const db = getDB(); db.reviews ??= [];
+  if (db.reviews.some((r) => r.bookingId === b.id)) return { ok: false, message: "Anda sudah memberi ulasan untuk booking ini" };
+  db.reviews.unshift({ id: uid("RV"), bookingId: b.id, customerId: b.customerId, rating, text: text.trim(), at: iso(now()), status: "pending" });
+  notifyAdminPublic("system", "Ulasan baru menunggu persetujuan", `${b.id} · ${rating}★`, "/katalog/website?tab=ulasan");
+  commit();
+  return { ok: true, message: "Terima kasih atas ulasannya!" };
+}
+
+export function moderateReview(id: string, status: "approved" | "hidden", reply?: string): Result {
+  const r = (getDB().reviews ?? []).find((x) => x.id === id); if (!r) return { ok: false, message: "Tidak ditemukan" };
+  r.status = status; if (reply !== undefined) r.reply = reply.trim() || undefined;
+  audit("Ulasan", id, status === "approved" ? "Tampilkan ulasan di website" : "Sembunyikan ulasan");
+  commit();
+  return { ok: true, message: status === "approved" ? "Ulasan tampil di website" : "Ulasan disembunyikan" };
+}
+
+/** "Cek pesanan saya": link dikirim ulang ke WhatsApp terdaftar — tidak ditampilkan di layar. */
+export function resendTrackingLinks(phone: string): Result & { count?: number } {
+  const p = normPhone(phone);
+  if (!/^0\d{9,13}$/.test(p)) return { ok: false, message: "Nomor WhatsApp tidak valid" };
+  const db = getDB();
+  const custIds = db.customers.filter((c) => normPhone(c.phone) === p).map((c) => c.id);
+  const list = db.bookings.filter((b) => custIds.includes(b.customerId) && !b.exception && !b.trackingRevoked && (b.status !== "delivered" || Date.parse(b.end) > now() - 60 * DAY));
+  // Jawaban sama walau nomor tidak terdaftar, agar tidak bisa dipakai menebak data orang lain.
+  list.forEach((b) => {
+    const c = getIndex().customer.get(b.customerId)!;
+    const m: MessageLog = { id: uid("WA"), bookingId: b.id, recipient: "customer", recipientId: c.id, name: c.name, phone: c.phone, event: "Kirim ulang link tracking", at: iso(now()), status: "queued", attempts: 1, idempotencyKey: `${b.id}:resend-tracking:${Math.floor(now() / 600_000)}`, body: `Halo ${c.name}, ini link untuk memantau booking ${b.id}: https://${db.settings.business.domain}/t/${b.trackingToken}` };
+    if (db.messages.some((x) => x.idempotencyKey === m.idempotencyKey)) return;
+    db.messages.unshift(m); void deliver(m.id);
+  });
+  commit();
+  return { ok: true, message: "Jika nomor terdaftar, link pesanan sudah kami kirim ke WhatsApp tersebut.", count: list.length };
+}
