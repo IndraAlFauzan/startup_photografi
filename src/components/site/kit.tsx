@@ -21,7 +21,11 @@ export function Photo({ id, alt, w = 1200, className, priority, sizes }: { id: s
 }
 
 export function Eyebrow({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <p className={cn("text-xs font-semibold uppercase tracking-[0.14em] text-[var(--s-accent)]", className)}>{children}</p>;
+  return (
+    <p className={cn("inline-flex items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--s-accent)_10%,white)] py-1.5 pl-2.5 pr-4 text-[15px] font-semibold text-[var(--s-accent)]", className)}>
+      <span aria-hidden className="size-2 rounded-full bg-[var(--s-accent)]" />{children}
+    </p>
+  );
 }
 export function H2({ children, className }: { children: React.ReactNode; className?: string }) {
   return <h2 className={cn("font-display text-[clamp(1.75rem,3.2vw,2.75rem)] font-medium leading-[1.08]", className)}>{children}</h2>;
@@ -32,7 +36,7 @@ export function Container({ children, className }: { children: React.ReactNode; 
 export function SectionHead({ eyebrow, title, sub, action }: { eyebrow?: string; title: React.ReactNode; sub?: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4 md:mb-10">
-      <div className="max-w-2xl">{eyebrow ? <Eyebrow className="mb-3">{eyebrow}</Eyebrow> : null}<H2>{title}</H2>{sub ? <p className="mt-3 text-[15px] leading-relaxed text-[var(--s-muted)]">{sub}</p> : null}</div>
+      <div className="max-w-2xl">{eyebrow ? <Eyebrow className="mb-4">{eyebrow}</Eyebrow> : null}<H2>{title}</H2>{sub ? <p className="mt-4 text-[17px] leading-relaxed text-[var(--s-muted)]">{sub}</p> : null}</div>
       {action}
     </div>
   );

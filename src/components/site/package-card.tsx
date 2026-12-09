@@ -1,11 +1,11 @@
 "use client";
 import * as React from "react";
 import { Check, Clock, Images, Sparkles, Users } from "lucide-react";
-import { DiscountBadge, Photo, SButton, rp } from "./kit";
+import { DiscountBadge, Photo, SButton, rp, rpShort as rpK } from "./kit";
 import { useDB, useNow } from "@/data/store";
 import { bestPromo, packagePrice, ymdLocal } from "@/domain/booking-engine";
 import { PHOTOS, SERVICE_COPY, SERVICE_COVER } from "@/lib/photos";
-import type { Package } from "@/domain/types";
+import { regionLabel, type Package } from "@/domain/types";
 import { cn } from "@/lib/utils";
 
 /** Foto sampul berbeda per paket (diambil dari portfolio layanan yang sama). */
@@ -20,13 +20,19 @@ export function usePackageOffer(p: Package, regionId?: string, price?: number) {
   const { db, ix } = useDB();
   const t = useNow();
   const base = price ?? packagePrice(db, ix, p, regionId);
+  // rentang harga antar kota, ditampilkan bila kota belum dipilih
+  const all = p.locations.filter((l) => { const loc = ix.loc.get(l.locationId); return l.active && loc?.active && loc.type === "Lokasi pelanggan"; }).map((l) => l.price);
+  const range = all.length ? [Math.min(...all), Math.max(...all)] as const : null;
   const promo = base ? bestPromo(db, p, base, ymdLocal(t, "Asia/Jakarta")) : null;
-  return { base, promo };
+  return { base, promo, range };
 }
 
 /** Kartu paket dengan keterangan lengkap, isi paket, harga & diskon. */
 export function PackageCard({ p, regionId, price, href, onPick, selected, popular, dark }: { p: Package; regionId?: string; price?: number; href?: string; onPick?: () => void; selected?: boolean; popular?: boolean; dark?: boolean }) {
-  const { base, promo } = usePackageOffer(p, regionId, price);
+  const { base, promo, range } = usePackageOffer(p, regionId, price);
+  const { ix } = useDB();
+  const region = regionId ? ix.region.get(regionId) : undefined;
+  const exact = !!regionId || price !== undefined;
   const show = useDB().db.settings.website.showPrices;
   const after = base && promo ? base - promo.discount : base;
   const muted = dark ? "text-white/65" : "text-[var(--s-muted)]";
@@ -40,7 +46,7 @@ export function PackageCard({ p, regionId, price, href, onPick, selected, popula
         </div>
       </div>
       <div className="flex flex-1 flex-col p-6">
-        <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--s-accent)]" style={dark ? { color: "#9fd3c7" } : undefined}>{SERVICE_COPY[p.service].title}</span>
+        <span className="text-sm font-semibold text-[var(--s-accent)]" style={dark ? { color: "#9fd3c7" } : undefined}>{SERVICE_COPY[p.service].title}</span>
         <h3 className="mt-1 font-display text-2xl leading-tight">{p.name}</h3>
         <p className={cn("mt-2 text-sm leading-relaxed", muted)}>{p.description}</p>
         <dl className={cn("mt-4 grid grid-cols-2 gap-2 text-sm", dark ? "text-white/85" : "")}>
@@ -55,11 +61,12 @@ export function PackageCard({ p, regionId, price, href, onPick, selected, popula
         <div className="mt-auto pt-6">
           {show && base ? (
             <div className="mb-4">
-              <span className={cn("text-xs", muted)}>{regionId || price ? "Harga" : "Mulai"}</span>
+              <span className={cn("text-xs", muted)}>{exact ? `Harga${region ? ` di ${regionLabel(region)}` : ""}` : "Mulai dari"}</span>
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-display text-3xl">{rp(after!)}</span>
                 {promo ? <span className={cn("text-sm line-through", muted)}>{rp(base)}</span> : null}
               </div>
+              {!exact && range && range[1] > range[0] ? <span className={cn("block text-xs", muted)}>Harga pasti muncul setelah memilih kota/kabupaten.</span> : null}
               {promo ? <span className="text-xs text-[#d9442b]" style={dark ? { color: "#ff9b85" } : undefined}>Kode {promo.promo.code} otomatis terpasang · s/d {new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" }).format(Date.parse(promo.promo.end + "T05:00:00Z"))}</span> : null}
             </div>
           ) : null}

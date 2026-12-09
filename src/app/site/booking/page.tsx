@@ -4,16 +4,18 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check, ChevronRight, GraduationCap, Lock, MapPin, ShieldCheck, Tag } from "lucide-react";
 import { Container, DiscountBadge, Photo, SButton, field, rp } from "@/components/site/kit";
 import { PackageCard, packageCover } from "@/components/site/package-card";
+import { setSiteCity } from "@/components/site/use-city";
+import { PlaceSelect } from "@/components/site/place-picker";
 import { useDB, useNow } from "@/data/store";
 import { createReservation } from "@/data/actions";
-import { bestPromo, customLocation, offersAt, quote, regionsWithService, slotsFor, ymdLocal, ISLAND } from "@/domain/booking-engine";
+import { bestPromo, customLocation, offersAt, quote, slotsFor, ymdLocal } from "@/domain/booking-engine";
 import { fmtLocal } from "@/domain/rules";
 import { SERVICE_COPY } from "@/lib/photos";
 import type { ServiceType, TxMethod } from "@/domain/types";
-import { TZ_LABEL } from "@/domain/types";
+import { TZ_LABEL, regionLabel } from "@/domain/types";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["Paket", "Lokasi", "Jadwal", "Tambahan", "Data diri", "Pembayaran"] as const;
+const STEPS = ["Lokasi", "Paket", "Jadwal", "Tambahan", "Data diri", "Pembayaran"] as const;
 const SERVICES: ServiceType[] = ["Wisuda", "Prewedding", "Wedding", "Couple", "Family", "Personal", "Event", "Corporate"];
 
 export default function BookingPage() {
@@ -31,11 +33,12 @@ function Wizard() {
     const ev = sp.get("event") ? ix.event.get(sp.get("event")!) : undefined;
     const pkg = sp.get("pkg") ? ix.pkg.get(sp.get("pkg")!) : undefined;
     const svc = SERVICES.find((s) => s === sp.get("svc")) ?? pkg?.service;
-    const city = ev ? ix.loc.get(ev.locationId)!.regionId : sp.get("city") && ix.region.get(sp.get("city")!) ? sp.get("city")! : "";
+    const saved = (() => { try { return localStorage.getItem("site-city") ?? ""; } catch { return ""; } })();
+    const city = ev ? ix.loc.get(ev.locationId)!.regionId : sp.get("city") && ix.region.get(sp.get("city")!) ? sp.get("city")! : saved && ix.region.get(saved) ? saved : "";
     return { eventId: ev?.id, city, svc, pkgId: pkg && pkg.active ? pkg.id : undefined, date: sp.get("date") ?? "" };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [step, setStep] = React.useState(init.pkgId ? (init.eventId ? 2 : 1) : 0);
+  const [step, setStep] = React.useState(init.eventId ? 1 : 0);
   const [svc, setSvc] = React.useState<ServiceType | undefined>(init.svc);
   const [pkgId, setPkgId] = React.useState<string | undefined>(init.pkgId);
   const [eventId, setEventId] = React.useState<string | undefined>(init.eventId);
@@ -78,7 +81,7 @@ function Wizard() {
   const go = (n: number) => { setErr(null); setStep(n); requestAnimationFrame(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" })); };
   const phoneOk = /^0\d{9,13}$/.test(phone.replace(/\D/g, "").replace(/^62/, "0"));
   const emailOk = !email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
-  const done = [!!pkg, !!offer && (!!ev || address.trim().length >= 8), !!slot?.ok, true, !!name.trim() && phoneOk && emailOk, agree];
+  const done = [!!ev || (!!city && address.trim().length >= 8), !!offer, !!slot?.ok, true, !!name.trim() && phoneOk && emailOk, agree];
   const canNext = done[step];
 
   const submit = () => {
@@ -91,29 +94,28 @@ function Wizard() {
   };
 
   const pkgs = db.packages.filter((p) => p.active && (ev ? ev.packageIds.includes(p.id) : !p.eventId) && (ev || !svc || p.service === svc));
-  const regions = React.useMemo(() => regionsWithService(db, ix), [v]); // eslint-disable-line react-hooks/exhaustive-deps
-  const spots = city && pkg ? db.locations.filter((l) => l.active && l.regionId === city && l.type !== "Lokasi pelanggan" && pkg.locations.some((x) => x.locationId === l.id)).slice(0, 8) : [];
+  const spots = city ? db.locations.filter((l) => l.active && l.regionId === city && l.type !== "Lokasi pelanggan" && db.packages.some((p) => p.active && p.locations.some((x) => x.locationId === l.id && x.active))).slice(0, 8) : [];
 
   return (
     <div className="pb-32 pt-8 md:pb-16 md:pt-12">
       <Container>
         <div ref={top} className="scroll-mt-28" />
         <h1 className="reveal font-display text-[clamp(2rem,4vw,3rem)] font-medium leading-tight">Booking sesi foto</h1>
-        <p className="reveal mt-1 text-[15px] text-[var(--s-muted)] [animation-delay:80ms]">Pilih paket, tentukan lokasimu sendiri, lalu kunci jadwal dengan DP.</p>
+        <p className="reveal mt-1 text-[15px] text-[var(--s-muted)] [animation-delay:80ms]">Tentukan lokasi, pilih paket, lalu kunci jadwal dengan DP.</p>
         <ol className="-mx-5 mt-6 flex gap-1 overflow-x-auto px-5 pb-1 md:mx-0 md:px-0" aria-label="Langkah booking">
-          {STEPS.map((s, i) => { if (i === 1 && ev) return null; const reachable = i <= step || done.slice(0, i).every(Boolean); return (
+          {STEPS.map((s, i) => { if (i === 0 && ev) return null; const reachable = i <= step || done.slice(0, i).every(Boolean); return (
             <li key={s} className="shrink-0"><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? "step" : undefined}
               className={cn("flex h-9 items-center gap-2 rounded-full pl-1.5 pr-3.5 text-sm transition-colors duration-300", i === step ? "bg-[var(--s-ink)] text-white" : reachable ? "hover:bg-[var(--s-soft)]" : "text-[#b9b5ae]")}>
-              <span className={cn("grid size-6 place-items-center rounded-full text-xs transition-colors", i === step ? "bg-white/15" : i < step && done[i] ? "bg-[var(--s-accent)] text-white" : "ring-1 ring-current/30")}>{i < step && done[i] ? <Check className="size-3.5" /> : ev && i > 1 ? i : i + 1}</span>{s}
+              <span className={cn("grid size-6 place-items-center rounded-full text-xs transition-colors", i === step ? "bg-white/15" : i < step && done[i] ? "bg-[var(--s-accent)] text-white" : "ring-1 ring-current/30")}>{i < step && done[i] ? <Check className="size-3.5" /> : ev ? i : i + 1}</span>{s}
             </button></li>
           ); })}
         </ol>
 
-        <div className={cn("mt-6 grid gap-8", step > 0 && "lg:grid-cols-[1fr_360px]")}>
+        <div className={cn("mt-6 grid gap-8", step !== 1 && "lg:grid-cols-[1fr_360px]")}>
           <div key={step} className="step-in min-w-0">
             {err ? <div role="alert" className="mb-4 rounded-xl bg-[#fdecea] px-4 py-3 text-sm text-[#a12a17]">{err}</div> : null}
 
-            {step === 0 ? (
+            {step === 1 ? (
               <section aria-labelledby="h-pkg">
                 {ev ? (
                   <div className="mb-8 flex flex-col gap-3 rounded-2xl bg-[var(--s-soft)] p-5 sm:flex-row sm:items-center">
@@ -122,10 +124,11 @@ function Wizard() {
                       <div className="font-medium">Booking untuk {ev.name}</div>
                       <div className="text-[var(--s-muted)]">Sesi foto di {ix.loc.get(ev.locationId)!.name} pada hari wisuda ({fmtLocal(ev.start + "T05:00:00Z", tz, { day: "numeric", month: "short" })}{ev.end !== ev.start ? ` – ${fmtLocal(ev.end + "T05:00:00Z", tz, { day: "numeric", month: "short" })}` : ""}). Lokasi tidak perlu diisi.</div>
                     </div>
-                    <button type="button" onClick={() => { setEventId(undefined); setPkgId(undefined); setStart(undefined); setYmd(""); router.replace("/site/booking"); }} className="self-start text-sm font-medium underline underline-offset-4 sm:self-center">Pakai lokasi sendiri</button>
+                    <button type="button" onClick={() => { setEventId(undefined); setPkgId(undefined); setStart(undefined); setYmd(""); router.replace("/site/booking"); go(0); }} className="self-start text-sm font-medium underline underline-offset-4 sm:self-center">Pakai lokasi sendiri</button>
                   </div>
                 ) : null}
                 <h2 id="h-pkg" className="font-display text-2xl">{ev ? `Paket untuk ${ev.name}` : "Pilih paket"}</h2>
+                {!ev && region ? <p className="mt-1 text-sm text-[var(--s-muted)]">Harga untuk {regionLabel(region)}. <button type="button" onClick={() => go(0)} className="underline underline-offset-4">Ganti lokasi</button></p> : null}
                 {!ev ? <div role="tablist" className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5 pb-1 md:mx-0 md:px-0">
                   {[undefined, ...SERVICES.filter((s) => db.packages.some((p) => p.active && !p.eventId && p.service === s))].map((s) => (
                     <button key={s ?? "all"} type="button" role="tab" aria-selected={svc === s} onClick={() => setSvc(s)} className={cn("h-10 shrink-0 rounded-full px-4 text-sm font-medium transition-colors", svc === s ? "bg-[var(--s-ink)] text-white" : "ring-1 ring-[var(--s-line)] hover:ring-[var(--s-ink)]")}>{s ? SERVICE_COPY[s].title : "Semua"}</button>
@@ -135,34 +138,28 @@ function Wizard() {
                   {pkgs.map((p, i) => (
                     <div key={p.id} className="reveal" style={{ animationDelay: `${Math.min(i, 6) * 60}ms` }}>
                       <PackageCard p={p} selected={pkgId === p.id} regionId={ev ? undefined : city || undefined} price={ev ? p.locations.find((l) => l.locationId === ev.locationId)?.price : undefined}
-                        onPick={() => { setPkgId(p.id); setAddOnIds([]); setStart(undefined); setPromoManual(null); go(ev ? 2 : 1); }} />
+                        onPick={() => { setPkgId(p.id); setAddOnIds([]); setStart(undefined); setPromoManual(null); go(2); }} />
                     </div>
                   ))}
                 </div>
               </section>
             ) : null}
 
-            {step === 1 && pkg && !ev ? (
+            {step === 0 && !ev ? (
               <section aria-labelledby="h-lok" className="max-w-2xl">
                 <h2 id="h-lok" className="font-display text-2xl">Di mana sesi fotomu?</h2>
-                <p className="mt-1 text-sm text-[var(--s-muted)]">Pilih kota agar kami menugaskan fotografer lokal, lalu tulis tempatnya. Harga mengikuti kota.</p>
-                <div className="mt-5 text-sm font-medium">Kota</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {Object.values(regions.reduce<Record<string, typeof regions>>((m, r) => { (m[ISLAND[r.province] ?? "Lainnya"] ??= []).push(r); return m; }, {})).flat().map((r) => (
-                    <button key={r.id} type="button" aria-pressed={city === r.id} onClick={() => { setCity(r.id); setStart(undefined); }}
-                      className={cn("h-10 rounded-full px-4 text-sm transition-colors", city === r.id ? "bg-[var(--s-ink)] text-white" : "ring-1 ring-[var(--s-line)] hover:ring-[var(--s-ink)]")}>{r.city}</button>
-                  ))}
-                </div>
-                {city && offer ? (
+                <p className="mt-1 text-sm text-[var(--s-muted)]">Harga paket mengikuti kota/kabupaten, jadi tentukan tempatnya dulu. Kami menugaskan fotografer lokal di wilayah tersebut.</p>
+                <PlaceSelect value={city} onChange={(id) => { setCity(id); if (id) setSiteCity(id); setStart(undefined); }} className="mt-5" />
+                {city ? (
                   <div className="pop mt-6">
-                    <label className="grid gap-1.5 text-sm font-medium" htmlFor="addr">Alamat atau nama tempat
-                      <span className="-mt-1 text-xs font-normal text-[var(--s-muted)]">Contoh: rumah, kafe, taman, atau kampus. Tambahkan patokan agar fotografer mudah menemukan.</span>
+                    <label className="grid gap-1.5 text-sm font-medium" htmlFor="addr">Lokasi detail
+                      <span className="-mt-1 text-xs font-normal text-[var(--s-muted)]">Alamat lengkap atau nama tempat (rumah, kafe, taman, kampus) beserta patokan agar fotografer mudah menemukan.</span>
                     </label>
-                    <textarea id="addr" className={cn(field, "mt-2 h-28 py-3")} value={address} onChange={(e) => setAddress(e.target.value)} maxLength={300} placeholder={`Contoh: Taman Kota ${region?.city}, pintu masuk utama dekat parkiran`} aria-invalid={!!address && address.trim().length < 8} />
-                    {spots.length ? <div className="mt-3"><div className="text-xs text-[var(--s-muted)]">Spot favorit di {region?.city}:</div><div className="mt-1.5 flex flex-wrap gap-1.5">{spots.map((l) => <button key={l.id} type="button" onClick={() => setAddress(`${l.name}, ${region?.city}`)} className="inline-flex items-center gap-1 rounded-full bg-[var(--s-soft)] px-3 py-1.5 text-xs hover:bg-[var(--s-line)]"><MapPin className="size-3" />{l.name}</button>)}</div></div> : null}
+                    <textarea id="addr" className={cn(field, "mt-2 h-28 py-3")} value={address} onChange={(e) => setAddress(e.target.value)} maxLength={300} placeholder={`Contoh: Jl. Melati No. 5, ${region ? regionLabel(region) : ""} — rumah pagar hijau dekat masjid`} aria-invalid={!!address && address.trim().length < 8} />
+                    {spots.length ? <div className="mt-3"><div className="text-xs text-[var(--s-muted)]">Spot favorit di {region ? regionLabel(region) : ""}:</div><div className="mt-1.5 flex flex-wrap gap-1.5">{spots.map((l) => <button key={l.id} type="button" onClick={() => setAddress(`${l.name}, ${region?.city}`)} className="inline-flex items-center gap-1 rounded-full bg-[var(--s-soft)] px-3 py-1.5 text-xs hover:bg-[var(--s-line)]"><MapPin className="size-3" />{l.name}</button>)}</div></div> : null}
                     <p className="mt-4 rounded-xl bg-[var(--s-soft)] p-3 text-xs leading-relaxed text-[var(--s-muted)]">Biaya tiket masuk atau izin lokasi (bila ada) ditanggung pemesan. Fotografer akan menghubungimu H-1 untuk memastikan titik temu.</p>
                   </div>
-                ) : city ? <p className="mt-6 text-sm text-[#a12a17]">Paket ini belum tersedia di {region?.city}.</p> : null}
+                ) : null}
               </section>
             ) : null}
 
@@ -263,22 +260,22 @@ function Wizard() {
               </section>
             ) : null}
 
-            {step > 0 ? (
+            {step !== 1 || !ev ? (
               <div className="mt-8 hidden items-center justify-between border-t border-[var(--s-line)] pt-5 lg:flex">
-                <button type="button" onClick={() => go(ev && step === 2 ? 0 : step - 1)} className="inline-flex items-center gap-1.5 text-sm font-medium"><ArrowLeft className="size-4" />Kembali</button>
-                {step < 5 ? <SButton onClick={() => go(step + 1)} disabled={!canNext} size="lg">{step === 3 && !addOnIds.length ? "Lewati" : "Lanjut"}<ChevronRight className="size-4" /></SButton> : null}
+                {step > 0 && !(ev && step === 1) ? <button type="button" onClick={() => go(step - 1)} className="inline-flex items-center gap-1.5 text-sm font-medium"><ArrowLeft className="size-4" />Kembali</button> : <span />}
+                {step < 5 && step !== 1 ? <SButton onClick={() => go(step + 1)} disabled={!canNext} size="lg">{step === 3 && !addOnIds.length ? "Lewati" : "Lanjut"}<ChevronRight className="size-4" /></SButton> : null}
               </div>
             ) : null}
           </div>
 
-          {step > 0 ? (
+          {step !== 1 ? (
             <aside className="hidden self-start lg:sticky lg:top-28 lg:block" aria-label="Ringkasan pesanan">
               <div className="overflow-hidden rounded-3xl ring-1 ring-[var(--s-line)]">
                 {pkg ? <div className="relative"><Photo id={packageCover(pkg)} alt="" w={700} className="aspect-[16/9]" sizes="360px" />{q?.promo ? <DiscountBadge className="absolute left-3 top-3">Promo {q.promo.code}</DiscountBadge> : null}</div> : null}
                 <div className="p-5">
                   <div className="font-display text-xl">{pkg?.name ?? "Ringkasan"}</div>
                   <dl className="mt-4 space-y-3 text-sm">
-                    <Row k="Kota" v={region?.city} />
+                    <Row k="Kota/Kabupaten" v={region ? regionLabel(region) : undefined} />
                     <Row k="Lokasi" v={ev ? `${ev.name} — ${loc?.name}` : address.trim() || undefined} />
                     <Row k="Jadwal" v={slot ? `${fmtLocal(slot.start, tz, { weekday: "long", day: "numeric", month: "long" })}, ${slot.label}–${fmtLocal(slot.end, tz, { hour: "2-digit", minute: "2-digit" })} ${TZ_LABEL[tz]}` : undefined} />
                   </dl>
@@ -299,10 +296,10 @@ function Wizard() {
         </div>
       </Container>
 
-      {step > 0 ? (
+      {step !== 1 ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--s-line)] bg-white/95 px-5 py-3 backdrop-blur lg:hidden">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => go(ev && step === 2 ? 0 : step - 1)} className="grid size-12 shrink-0 place-items-center rounded-full ring-1 ring-[var(--s-line)]" aria-label="Kembali"><ArrowLeft className="size-5" /></button>
+            {step > 0 ? <button type="button" onClick={() => go(step - 1)} className="grid size-12 shrink-0 place-items-center rounded-full ring-1 ring-[var(--s-line)]" aria-label="Kembali"><ArrowLeft className="size-5" /></button> : null}
             <div className="min-w-0 flex-1"><div className="truncate text-xs text-[var(--s-muted)]">{pkg?.name}</div><div className="font-display text-xl">{q ? rp(step === 5 ? q.payNow : q.snapshot.total) : "—"}</div></div>
             {step === 5 ? <SButton onClick={submit} disabled={!agree || busy || (!!promoManual && !q?.promo)} size="lg"><Lock className="size-4" />Bayar</SButton>
               : <SButton onClick={() => go(step + 1)} disabled={!canNext} size="lg">{step === 3 && !addOnIds.length ? "Lewati" : "Lanjut"}</SButton>}

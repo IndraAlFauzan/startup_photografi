@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, CalendarDays, Camera, CreditCard, MapPin, Search, Send, Sparkles, Star } from "lucide-react";
 import { Container, Eyebrow, H2, Photo, Reveal, SButton, SectionHead, ArrowLink, rpShort } from "@/components/site/kit";
 import { PackageCard } from "@/components/site/package-card";
+import { PlaceGate } from "@/components/site/place-picker";
+import { useSiteCity, setSiteCity } from "@/components/site/use-city";
 import { useDB, useNow } from "@/data/store";
 import { startingPrice, regionsWithService, ymdLocal, ISLAND } from "@/domain/booking-engine";
 import { PHOTOS, SERVICE_COPY, SERVICE_COVER } from "@/lib/photos";
@@ -31,7 +33,7 @@ export default function SiteHome() {
       {/* Layanan */}
       <section id="layanan" className="scroll-mt-24 pt-24">
         <Container>
-          <Reveal><SectionHead eyebrow="Layanan" title={<>Satu tim, untuk setiap momen <em className="font-normal italic">penting</em></>} sub="Pilih jenis sesi. Kamu tentukan lokasinya, kami kirim fotografer lokal." /></Reveal>
+          <Reveal><SectionHead eyebrow="Layanan" title="Satu tim untuk setiap momen penting" sub="Pilih jenis sesi. Kamu tentukan lokasinya, kami kirim fotografer lokal." /></Reveal>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-5">
             {SERVICES.map((s, i) => { const from = startingPrice(db, ix, s); return (
               <Reveal key={s} zoom delay={i * 70} className={cn("group relative overflow-hidden rounded-2xl", i === 0 ? "col-span-2 row-span-2 aspect-[4/5] md:aspect-auto" : "aspect-[4/5]")}><Link href={`/site/layanan/${slug(s)}`} className="absolute inset-0 block">
@@ -146,7 +148,7 @@ export default function SiteHome() {
         <Container>
           <Reveal className="grid gap-8 rounded-3xl bg-[var(--s-ink)] p-8 text-[#f3ece0] md:grid-cols-[1fr_1.4fr] md:p-12">
             <div>
-              <Eyebrow className="text-[#d7c3a1]">Bukti, bukan janji</Eyebrow>
+              <Eyebrow className="bg-white/10 text-[#efe3cc]">Bukti, bukan janji</Eyebrow>
               <H2 className="mt-3 text-white">Dipercaya untuk momen yang hanya terjadi sekali</H2>
               <p className="mt-3 text-sm leading-relaxed text-[#bfb3a2]">Angka di samping dihitung langsung dari sistem operasional kami, bukan perkiraan.</p>
             </div>
@@ -201,7 +203,7 @@ function Hero({ regions, sessions }: { regions: number; sessions: number }) {
   const heroes = ["1709777863741-e6bd986dda74", "1650768985749-52b5fa18a7d3", "1667354436356-a6264939ff27"];
   const [k, setK] = React.useState(0);
   React.useEffect(() => { const id = setInterval(() => setK((x) => (x + 1) % heroes.length), 7000); return () => clearInterval(id); }, [heroes.length]);
-  const go = (e: React.FormEvent) => { e.preventDefault(); const p = new URLSearchParams(); if (city) p.set("city", city); if (svc) p.set("svc", svc); if (date) p.set("date", date); router.push(`/site/booking${p.size ? "?" + p : ""}`); };
+  const go = (e: React.FormEvent) => { e.preventDefault(); const p = new URLSearchParams(); if (city) { p.set("city", city); setSiteCity(city); } if (svc) p.set("svc", svc); if (date) p.set("date", date); router.push(`/site/booking${p.size ? "?" + p : ""}`); };
   return (
     <section className="relative min-h-[100svh] overflow-hidden text-white">
       {heroes.map((id, i) => <Photo key={id} id={id} alt="" priority={i === 0} w={1800} className={cn("absolute inset-0 transition-opacity duration-[1500ms]", i === k ? "kenburns opacity-100" : "opacity-0")} />)}
@@ -226,6 +228,7 @@ function Hero({ regions, sessions }: { regions: number; sessions: number }) {
 
 function Packages() {
   const { db } = useDB();
+  const [city] = useSiteCity();
   const [svc, setSvc] = React.useState<ServiceType>("Wisuda");
   const services = SERVICES.filter((s) => db.packages.some((p) => p.active && p.service === s && !p.eventId));
   const pkgs = db.packages.filter((p) => p.active && p.service === svc && !p.eventId);
@@ -233,13 +236,17 @@ function Packages() {
   return (
     <section id="paket" className="scroll-mt-24 pt-24">
       <Container>
-        <Reveal><SectionHead eyebrow="Paket & harga" title="Pilih paketnya, lokasinya kamu yang tentukan" sub="Setiap paket menjelaskan isi dan hasil yang kamu terima. Harga mengikuti kota, dan promo yang berlaku langsung terpasang." /></Reveal>
-        <div role="tablist" aria-label="Jenis sesi" className="-mx-5 mb-6 flex gap-2 overflow-x-auto px-5 pb-1 md:mx-0 md:px-0">
+        <Reveal><SectionHead eyebrow="Paket & harga" title="Tentukan tempatnya, lalu pilih paket" sub="Harga paket mengikuti kota/kabupaten tempat sesi foto. Promo yang berlaku langsung terhitung." /></Reveal>
+        <PlaceGate>
+        <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center">
+        <div role="tablist" aria-label="Jenis sesi" className="-mx-5 flex flex-1 gap-2 overflow-x-auto px-5 pb-1 md:mx-0 md:px-0">
           {services.map((s) => <button key={s} role="tab" aria-selected={s === svc} type="button" onClick={() => setSvc(s)} className={cn("h-10 shrink-0 rounded-full px-4 text-sm font-medium transition-colors duration-300", s === svc ? "bg-[var(--s-ink)] text-white" : "ring-1 ring-[var(--s-line)] hover:ring-[var(--s-ink)]")}>{SERVICE_COPY[s].title}</button>)}
         </div>
-        <div key={svc} className="grid gap-5 md:grid-cols-3">
-          {pkgs.map((p, i) => <div key={p.id} className="reveal" style={{ animationDelay: `${i * 90}ms` }}><PackageCard p={p} popular={p.id === popular && pkgs.length > 1} dark={p.id === popular && pkgs.length > 1} /></div>)}
         </div>
+        <div key={svc + city} className="grid gap-5 md:grid-cols-3">
+          {pkgs.map((p, i) => <div key={p.id} className="reveal" style={{ animationDelay: `${i * 90}ms` }}><PackageCard p={p} regionId={city || undefined} popular={p.id === popular && pkgs.length > 1} dark={p.id === popular && pkgs.length > 1} /></div>)}
+        </div>
+        </PlaceGate>
         <div className="mt-8 flex flex-col items-start justify-between gap-4 rounded-3xl bg-[var(--s-soft)] p-6 sm:flex-row sm:items-center">
           <div><div className="font-display text-xl">Lihat semua {db.packages.filter((p) => p.active && !p.eventId).length} paket</div><p className="mt-1 text-sm text-[var(--s-muted)]">Bandingkan isi paket dan cek harga pasti di kotamu.</p></div>
           <SButton href="/site/paket" size="lg">Paket & harga lengkap</SButton>

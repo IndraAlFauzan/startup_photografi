@@ -59,7 +59,7 @@ export default function Kota() {
         <SectionHead eyebrow="Inspirasi lokasi" title="Spot favorit di kota ini" sub="Kamu bebas menentukan lokasi sendiri — rumah, kafe, taman, atau kampus. Ini beberapa spot yang sering dipilih pelanggan kami." />
         <ul className="grid gap-3 md:grid-cols-2">{locs.map((l) => (
           <li key={l.id} className="rounded-2xl bg-[var(--s-card)] p-5 ring-1 ring-[var(--s-line)]">
-            <div className="flex items-start justify-between gap-3"><div><div className="font-medium">{l.name}</div><div className="mt-0.5 text-xs uppercase tracking-wide text-[var(--s-muted)]">{l.type} · {String(l.openHour).padStart(2, "0")}.00–{String(l.closeHour).padStart(2, "0")}.00 {TZ_LABEL[r.tz]}</div></div>
+            <div className="flex items-start justify-between gap-3"><div><div className="font-medium">{l.name}</div><div className="mt-0.5 text-xs text-[var(--s-muted)]">{l.type} · {String(l.openHour).padStart(2, "0")}.00–{String(l.closeHour).padStart(2, "0")}.00 {TZ_LABEL[r.tz]}</div></div>
               <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l.name + " " + l.address)}`} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 text-sm underline underline-offset-4"><MapPin className="size-3.5" />Peta</a></div>
             <p className="mt-2 text-sm text-[var(--s-muted)]">{l.address}</p>
             <div className="mt-3 flex items-center justify-between border-t border-[var(--s-line)] pt-3 text-sm"><span className="text-[var(--s-muted)]">Titik temu: {l.meetingPoint}</span><Link href={`/site/booking?city=${r.id}`} className="font-medium hover:underline">Booking di sini</Link></div>

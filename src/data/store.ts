@@ -47,6 +47,7 @@ function migrate(saved: DB, fresh: DB) {
   const promoIds = new Set(saved.promos.map((x) => x.id));
   fresh.promos.forEach((x) => { if (!promoIds.has(x.id)) saved.promos.push(structuredClone(x)); });
   saved.reviews ??= [];
+  saved.regions.forEach((r) => { const f = fresh.regions.find((x) => x.id === r.id); if (f && !r.kind) r.kind = f.kind; });
 }
 
 const IDB = "photo-ops-sim", STORE = "kv", KEY = "db-v1";

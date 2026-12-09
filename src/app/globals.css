@@ -1,6 +1,6 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
-@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/plus-jakarta-sans";
 
 @tailwind base;
 @tailwind components;
@@ -108,7 +108,10 @@
   background: var(--s-bg); color: var(--s-ink);
 }
 .site ::selection { background: var(--s-accent, #1f5f5b); color: #fff; }
-.site .font-display { font-family: "Fraunces Variable", Georgia, serif; font-optical-sizing: auto; letter-spacing: -0.02em; }
+/* Plus Jakarta Sans — font buatan studio lokal (Tokotype), dipakai untuk judul & teks website publik */
+.site { font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif; }
+.site .font-display { font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif; font-weight: 700; letter-spacing: -0.012em; }
+.site h1.font-display, .site h2.font-display { font-weight: 700; letter-spacing: -0.02em; }
 
 /* --- Gerak: muncul saat masuk layar, zoom foto, transisi halaman & langkah --- */
 @keyframes site-fade { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }

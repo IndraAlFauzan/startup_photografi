@@ -65,7 +65,7 @@ export default function Bayar() {
               <button type="button" onClick={() => { const x = cancelReservation(tok); setMsg(x.message); }} className="mt-3 w-full text-center text-sm text-[var(--s-muted)] underline underline-offset-4">Batalkan & lepas slot</button>
             </div>
             <aside className="self-start rounded-3xl bg-[var(--s-soft)] p-6 text-sm">
-              <div className="text-xs uppercase tracking-wide text-[var(--s-muted)]">Pesanan {r.id}</div>
+              <div className="text-xs text-[var(--s-muted)]">Pesanan {r.id}</div>
               <div className="mt-2 font-display text-xl">{pkg.name}</div>
               <dl className="mt-4 space-y-3">
                 <div><dt className="text-xs text-[var(--s-muted)]">Lokasi</dt><dd>{ev ? `${ev.name} — ${loc.name}` : r.customAddress ?? loc.name}, {reg.city}</dd></div>

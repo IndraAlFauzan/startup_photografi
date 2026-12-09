@@ -137,7 +137,7 @@ function Tracking() {
 function Card({ title, icon: Icon, children, action }: { title: string; icon: typeof Camera; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <section className="rounded-2xl bg-[var(--s-card)] p-5 ring-1 ring-[var(--s-line)] md:p-6" aria-label={title}>
-      <div className="mb-4 flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-[var(--s-muted)]"><Icon className="size-4" />{title}</h2>{action}</div>
+      <div className="mb-4 flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--s-muted)]"><Icon className="size-4" />{title}</h2>{action}</div>
       {children}
     </section>
   );
@@ -257,7 +257,7 @@ function InvoiceView({ onClose, invId, issued, b, name, phone, pkgName, locName,
   return (
     <div role="dialog" aria-modal="true" aria-label={`Invoice ${invId}`} className="fixed inset-0 z-[100] overflow-y-auto bg-black/50 p-4 print:static print:bg-white print:p-0" onClick={onClose}>
       <div className="mx-auto max-w-[640px] rounded-2xl bg-white p-8 text-[#1d1a16] print:rounded-none print:p-0" onClick={(e) => e.stopPropagation()} id="invoice-print">
-        <div className="flex items-start justify-between gap-4"><div><div className="font-display text-2xl">{biz.name}</div><div className="text-xs text-[#6b6358]">{biz.legalName} · {biz.address}</div></div><div className="text-right"><div className="text-xs uppercase tracking-wide text-[#6b6358]">Invoice</div><div className="font-mono text-sm">{invId}</div><div className="text-xs text-[#6b6358]">{fmtLocal(issued, "Asia/Jakarta", { day: "numeric", month: "long", year: "numeric" })}</div></div></div>
+        <div className="flex items-start justify-between gap-4"><div><div className="font-display text-2xl">{biz.name}</div><div className="text-xs text-[#6b6358]">{biz.legalName} · {biz.address}</div></div><div className="text-right"><div className="text-xs text-[#6b6358]">Invoice</div><div className="font-mono text-sm">{invId}</div><div className="text-xs text-[#6b6358]">{fmtLocal(issued, "Asia/Jakarta", { day: "numeric", month: "long", year: "numeric" })}</div></div></div>
         <div className="mt-6 text-sm"><div className="text-xs text-[#6b6358]">Ditagihkan kepada</div><div>{name} · {phone}</div><div className="text-[#6b6358]">Booking {b.id}</div></div>
         <table className="mt-6 w-full text-sm"><tbody>
           <tr className="border-b border-[#e4dccf]"><td className="py-2">{pkgName}<div className="text-xs text-[#6b6358]">{locName}</div></td><td className="py-2 text-right">{rp(b.price.base)}</td></tr>

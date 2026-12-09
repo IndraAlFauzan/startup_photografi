@@ -6,7 +6,9 @@
 export type TZ = "Asia/Jakarta" | "Asia/Makassar" | "Asia/Jayapura";
 export const TZ_LABEL: Record<TZ, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
 
-export type Region = { id: string; province: string; city: string; tz: TZ; active: boolean };
+export type Region = { id: string; province: string; city: string; tz: TZ; active: boolean; kind?: "Kota" | "Kabupaten" | "Kota Adm." };
+/** "Kota Depok", "Kab. Sleman", "Jakarta Selatan" */
+export const regionLabel = (r: Pick<Region, "city" | "kind">) => (r.kind === "Kabupaten" ? `Kab. ${r.city}` : r.kind === "Kota" ? `Kota ${r.city}` : r.city);
 
 export type LocationType = "Kampus" | "Gedung wisuda" | "Venue pernikahan" | "Taman" | "Pantai" | "Outdoor" | "Studio mitra" | "Gedung kantor" | "Lokasi pelanggan";
 /** Lokasi "pilihan pelanggan" per kota: alamat diisi pelanggan saat booking, harga mengikuti kota. */

@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { ArrowRight, Clock, Images, Sparkles, Users } from "lucide-react";
 import { Container, Eyebrow, H2, NotFound, Photo, Reveal, SButton, SectionHead, rp, rpShort } from "@/components/site/kit";
 import { PackageCard } from "@/components/site/package-card";
+import { PlaceGate } from "@/components/site/place-picker";
+import { useSiteCity } from "@/components/site/use-city";
 import { Gallery } from "@/components/site/gallery";
 import { useDB } from "@/data/store";
 import { startingPrice, regionsWithService } from "@/domain/booking-engine";
@@ -15,6 +17,7 @@ import { TZ_LABEL } from "@/domain/types";
 export default function Layanan() {
   const { db, ix } = useDB();
   const raw = String(useParams().service ?? "");
+  const [city] = useSiteCity();
   const svc = (Object.keys(SERVICE_COPY) as ServiceType[]).find((s) => s.toLowerCase() === raw.toLowerCase());
   if (!svc) return <NotFound />;
   const copy = SERVICE_COPY[svc];
@@ -43,9 +46,11 @@ export default function Layanan() {
         <section className="pt-16">
           <Container>
             <SectionHead eyebrow="Paket" title="Pilih sesuai kebutuhan" sub="Lokasi sesi kamu tentukan sendiri saat booking. Harga mengikuti kota, promo yang berlaku otomatis terpasang." />
+            <PlaceGate compact>
             <div className="grid gap-5 md:grid-cols-3">
-              {pkgs.map((p, i) => <Reveal key={p.id} delay={i * 90}><PackageCard p={p} /></Reveal>)}
+              {pkgs.map((p, i) => <Reveal key={p.id} delay={i * 90}><PackageCard p={p} regionId={city || undefined} /></Reveal>)}
             </div>
+            </PlaceGate>
           </Container>
         </section>
       ) : null}
@@ -75,7 +80,7 @@ export default function Layanan() {
       <section className="pt-20">
         <Container>
           <div className="rounded-3xl bg-[var(--s-ink)] p-8 text-[#f3ece0] md:p-12">
-            <Eyebrow className="text-[#d7c3a1]">Siap booking?</Eyebrow>
+            <Eyebrow className="bg-white/10 text-[#efe3cc]">Siap booking?</Eyebrow>
             <H2 className="mt-3 max-w-xl text-white">Pilih kota dan jam — harga final langsung terlihat.</H2>
             <SButton href={`/site/booking?svc=${svc}`} variant="light" size="lg" className="mt-6">Mulai booking {copy.title.toLowerCase()}</SButton>
           </div>

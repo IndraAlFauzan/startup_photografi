@@ -40,6 +40,7 @@ export function localToUtc(dateYmd: string, hh: number, mm: number, tz: TZ) {
 const ymd = (ms: number, tz: TZ) => new Date(ms + OFFSET[tz] * 3600_000).toISOString().slice(0, 10);
 
 // ---------- Wilayah & lokasi ----------
+const REGION_KIND: Record<string, "Kota" | "Kabupaten" | "Kota Adm."> = { "Jakarta Selatan": "Kota Adm.", Sleman: "Kabupaten", Badung: "Kabupaten" };
 const REGIONS: Region[] = [
   ["DKI Jakarta", "Jakarta Selatan", "Asia/Jakarta"], ["Jawa Barat", "Depok", "Asia/Jakarta"], ["Jawa Barat", "Bandung", "Asia/Jakarta"],
   ["Jawa Barat", "Bogor", "Asia/Jakarta"], ["Banten", "Tangerang Selatan", "Asia/Jakarta"], ["Jawa Tengah", "Semarang", "Asia/Jakarta"],
@@ -47,7 +48,7 @@ const REGIONS: Region[] = [
   ["Sumatera Utara", "Medan", "Asia/Jakarta"], ["Sumatera Barat", "Padang", "Asia/Jakarta"], ["Bali", "Denpasar", "Asia/Makassar"],
   ["Bali", "Badung", "Asia/Makassar"], ["Sulawesi Selatan", "Makassar", "Asia/Makassar"], ["Kalimantan Timur", "Balikpapan", "Asia/Makassar"],
   ["Nusa Tenggara Barat", "Mataram", "Asia/Makassar"], ["Papua", "Jayapura", "Asia/Jayapura"], ["Maluku", "Ambon", "Asia/Jayapura"],
-].map(([province, city, tz], i) => ({ id: `rg-${pad(i + 1, 2)}`, province: province!, city: city!, tz: tz as TZ, active: true }));
+].map(([province, city, tz], i) => ({ id: `rg-${pad(i + 1, 2)}`, province: province!, city: city!, tz: tz as TZ, active: true, kind: REGION_KIND[city!] ?? "Kota" }));
 const rg = (city: string) => REGIONS.find((r) => r.city === city)!;
 
 const LOC: [string, string, LocationType, number][] = [
